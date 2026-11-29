@@ -370,6 +370,7 @@ function adminRun_(body) {
     case 'adminHqPublish': return adminHqPublish_(body);
     case 'adminHqPublishMany': return adminHqPublishMany_(body);
     case 'adminHqDecline': return adminHqDecline_(body);
+    case 'adminHqTakeDown': return adminHqTakeDown_(body);
     case 'adminHqReplySeen': return adminHqReplySeen_(body);
     case 'adminHqWatch': return adminHqWatch_(body);
     case 'adminEduCareList': return adminEduCareList_();

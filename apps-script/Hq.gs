@@ -21,6 +21,25 @@ function hqInbox_() {
   var raw = PropertiesService.getScriptProperties().getProperty(HQ_INBOX_PROP);
   try { var o = JSON.parse(raw || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; }
 }
+/** 只讀用（行事曆每一筆分壇的勤務都會問）：內容沒變就不重新解析 */
+var HQ_INBOX_MEMO_ = { raw: null, obj: {} };
+function hqInboxRead_() {
+  var raw = PropertiesService.getScriptProperties().getProperty(HQ_INBOX_PROP) || '{}';
+  if (raw !== HQ_INBOX_MEMO_.raw) { try { HQ_INBOX_MEMO_ = { raw: raw, obj: JSON.parse(raw) || {} }; } catch (e) { HQ_INBOX_MEMO_ = { raw: raw, obj: {} }; } }
+  return HQ_INBOX_MEMO_.obj;
+}
+
+/** 報名頁的「分壇改了」：30 天內改過名稱、日期、時間、地點、服裝、說明的才提醒（名額、截止日家人不用知道） */
+function hqDutyChange_(d) {
+  var e = hqInboxRead_()[String(d['來源']).slice(HQ_SOURCE_PREFIX.length)];
+  if (!e || !e.changes || !e.changedAt || e.status === 'cancelled') return null;
+  var xs = e.changes.filter(function (x) { return ['名稱', '日期', '時間', '地點', '服裝', '說明'].indexOf(x.label) !== -1; });
+  if (!xs.length) return null;
+  var days = (Date.parse(todayString_()) - Date.parse(String(e.changedAt).slice(0, 10))) / 86400000;
+  if (!(days <= 30)) return null;
+  return { at: String(e.changedAt).slice(0, 10), text: hqChangesText_(xs) };
+}
+
 function hqInboxSave_(o) {
   PropertiesService.getScriptProperties().setProperty(HQ_INBOX_PROP, JSON.stringify(o));
 }
@@ -29,6 +48,9 @@ function isHqDuty_(d) { return !!(d && String(d['來源'] || '').indexOf(HQ_SOUR
 /** 分壇改不到、只能用分派改的勤務：一般的修改、刪除擋下來 */
 function guardHqDuty_(d, verb) {
   if (!HQ_INTERNAL_ && isHqDuty_(d)) {
+    // 分壇已經收回、取消的（2026/11/29）：變成本區自己的，可以改、可以刪
+    var e = hqInboxRead_()[String(d['來源']).slice(HQ_SOURCE_PREFIX.length)];
+    if (!e || e.status === 'withdrawn' || e.status === 'cancelled') return;
     throw new ApiError_('FORBIDDEN', '「' + d['名稱'] + '」是' + HQ_NAME + '分派的，內容由分壇統一改，這裡不能' + verb + '。本區的補充說明、負責組、名額請到後台首頁「📥 分壇分派」修改；不參加請按「本區不參加」。');
   }
 }
@@ -45,6 +67,13 @@ function hqQuotaText_(entry) {
   return entry.quota ? entry.quota + ' 位' : '不限';
 }
 
+/** 勤務要標「取消」的原因（行事曆、報名頁看得到）：分壇取消了，或分壇收回、本區按了「從行事曆拿下來」但已經有人報名 */
+function hqStopText_(entry) {
+  if (entry.status === 'cancelled') return ('分壇已取消' + (entry.cancelReason ? '：' + entry.cancelReason : '')).slice(0, 40);
+  if (entry.status === 'withdrawn' && entry.takenDown) return '分壇已收回';
+  return '';
+}
+
 /** 分派 → 勤務的 input（新增、同步都用）。positions 有舊的就帶 ID（改名的當新的） */
 function hqDutyInput_(entry, oldPositions) {
   var c = entry.c;
@@ -55,6 +84,7 @@ function hqDutyInput_(entry, oldPositions) {
   var ps = (c.positions && c.positions.length ? c.positions : [{ name: '參加' }]);
   var single = ps.length === 1;
   return {
+    cancelled: !!hqStopText_(entry), cancelReason: hqStopText_(entry), // 分壇取消、收回後標「取消」（2026/11/29）
     name: c.title, category: c.category, nature: c.nature || '', mode: '報名型',
     start: c.start, end: c.end || c.start, startTime: c.startTime || '', endTime: c.endTime || '',
     location: c.location || '', attire: c.attire || '', description: desc.filter(Boolean).join('\n\n'),
@@ -69,7 +99,7 @@ function hqDutyInput_(entry, oldPositions) {
 /** 已經放到行事曆的勤務：照分派的最新內容改（以總管理者身分；失敗記在 syncError） */
 function hqSyncDuty_(entry) {
   var duty = findById_(readTable_(SHEETS.DUTIES), '勤務ID', entry.dutyId);
-  if (!duty) { entry.dutyId = ''; entry.status = 'seen'; return; }
+  if (!duty) { entry.dutyId = ''; if (entry.status === 'published') entry.status = 'seen'; return; } // 本區自己刪掉了
   var oldPs = positionsOf_(readTable_(SHEETS.POSITIONS), duty['勤務ID']);
   var keepSession = ADMIN_SESSION_;
   HQ_INTERNAL_ = true;
@@ -88,36 +118,197 @@ function hqSyncDuty_(entry) {
 /**
  * 分壇送來（新的或改過的）分派。c = { id, title, category, nature, start, end, startTime, endTime, location, attire,
  *   description, positions: [{ name }], quotaMode: 'none'|'assigned'|'self', quota（分壇分配給這一區的）, deadline, version }
+ * quiet＝不通知組長（同意調名額、請本區支援時，另外有通知）。
  */
-function hqDeliver_(c) {
+function hqDeliver_(c, quiet) {
   if (!c || !c.id) throw new ApiError_('BAD_REQUEST', '分派資料不完整');
   return withSignupLock_(function () {
     var inbox = hqInbox_();
-    var e = inbox[c.id];
-    var now = nowString_();
-    if (!e) e = inbox[c.id] = { status: 'new', receivedAt: now, quota: '', note: '', groupType: '', group: '' };
-    var changed = !!e.c && e.c.version !== c.version;
-    e.c = c;
-    e.updatedAt = now;
-    if (e.status === 'withdrawn') e.status = e.dutyId ? 'published' : 'new';
-    if (c.quotaMode === 'assigned') e.quota = Number(c.quota) || '';
-    else if (c.quotaMode === 'none') e.quota = '';
-    if (changed && e.status !== 'new') e.updated = true; // 組長看過或放上去之後分壇又改了
-    if (e.status === 'published' && e.dutyId) hqSyncDuty_(e);
+    var info = hqDeliverOne_(inbox, c);
     hqInboxSave_(inbox);
-    return { status: e.status };
+    if (!quiet) hqNotifyChanged_([info]);
+    return { status: info.e.status };
   });
 }
 
-/** 分壇收回（不送這一區了／刪掉分派）：收件匣標「分壇已收回」；已經放上去的勤務留著（可能有人報名），組長自己決定 */
-function hqWithdraw_(id) {
+/** 好幾筆一起送來（同名的一組）：一次上鎖，通知只送一則。回傳每一筆 'ok' 或 'error：…' */
+function hqDeliverMany_(list) {
   return withSignupLock_(function () {
     var inbox = hqInbox_();
-    if (!inbox[id]) return { status: 'none' };
-    inbox[id].status = 'withdrawn';
-    inbox[id].updatedAt = nowString_();
+    var infos = [];
+    var out = (Array.isArray(list) ? list : []).map(function (c) {
+      try {
+        if (!c || !c.id) throw new ApiError_('BAD_REQUEST', '分派資料不完整');
+        infos.push(hqDeliverOne_(inbox, c));
+        return 'ok';
+      } catch (err) { return 'error：' + ((err && err.message) || err); }
+    });
     hqInboxSave_(inbox);
-    return { status: 'withdrawn' };
+    hqNotifyChanged_(infos);
+    return out;
+  });
+}
+
+/** 收一筆；回傳 { e, before（原本的狀態）, changes } */
+function hqDeliverOne_(inbox, c) {
+  var e = inbox[c.id];
+  var now = nowString_();
+  if (!e) e = inbox[c.id] = { status: 'new', receivedAt: now, quota: '', note: '', groupType: '', group: '' };
+  var before = e.status;
+  var oldC = e.c;
+  var oldQuota = e.quota;
+  var changed = !!oldC && oldC.version !== c.version;
+  e.c = c;
+  e.updatedAt = now;
+  if (e.status === 'withdrawn' || e.status === 'cancelled') { e.status = e.dutyId ? 'published' : 'new'; e.takenDown = false; e.cancelReason = ''; }
+  if (c.quotaMode === 'assigned') e.quota = Number(c.quota) || '';
+  else if (c.quotaMode === 'none') e.quota = '';
+  var changes = changed ? hqChanges_(oldC, c, oldQuota, e.quota) : [];
+  if (changes.length) { e.changes = changes; e.changedAt = now; }
+  if (changed && e.status !== 'new') e.updated = true; // 組長看過或放上去之後分壇又改了
+  if (e.status === 'published' && e.dutyId) hqSyncDuty_(e);
+  return { e: e, before: before, changes: changes };
+}
+
+/**
+ * 分壇改了哪裡（2026/11/29）：[{ label, from, to }]，收件匣、報名頁顯示「日期 03/07 → 03/14」。
+ * 說明太長只寫「說明有改」（from、to 空白）。
+ */
+function hqChanges_(a, b, qa, qb) {
+  var out = [];
+  var day = hqMd_;
+  var range = function (c) { return day(c.start) + (c.end && c.end !== c.start ? '～' + day(c.end) : ''); };
+  var time = function (c) { return c.startTime ? c.startTime + (c.endTime ? '–' + c.endTime : '') : ''; };
+  var ps = function (c) { return (c.positions || []).map(function (p) { return p.name; }).join('、'); };
+  var add = function (label, x, y) { if (String(x || '') !== String(y || '')) out.push({ label: label, from: String(x || ''), to: String(y || '') }); };
+  add('名稱', a.title, b.title);
+  add('日期', range(a), range(b));
+  add('時間', time(a), time(b));
+  add('地點', a.location, b.location);
+  add('服裝', a.attire, b.attire);
+  add('報名截止', day(a.deadline), day(b.deadline));
+  add('了愿項目', ps(a), ps(b));
+  add('名額', qa ? qa + ' 位' : '', qb ? qb + ' 位' : '');
+  if (String(a.description || '') !== String(b.description || '')) out.push({ label: '說明', from: '', to: '' });
+  return out;
+}
+
+/** 2026-03-07 → 3/7 */
+function hqMd_(x) { var m = /^\d{4}-(\d\d)-(\d\d)/.exec(String(x || '')); return m ? Number(m[1]) + '/' + Number(m[2]) : ''; }
+
+/** 「日期 3/7 → 3/14、地點 A → B、說明有改」 */
+function hqChangesText_(changes) {
+  return (changes || []).map(function (x) {
+    if (!x.from && !x.to) return x.label + '有改';
+    return x.label + ' ' + (x.from || '（沒寫）') + ' → ' + (x.to || '（沒寫）');
+  }).join('、');
+}
+
+/** 改過的分派通知組長（組長看過、放上去或不參加之後才通知；還沒看的本來就在待處理） */
+function hqNotifyChanged_(infos) {
+  var xs = infos.filter(function (i) { return i.changes.length && i.before !== 'new'; });
+  if (!xs.length) return 0;
+  var cats = {};
+  xs.forEach(function (i) { cats[i.e.c.category] = true; });
+  var keys = Object.keys(cats);
+  var e0 = xs[0].e;
+  var text = xs.length === 1
+    ? '「' + e0.c.title + '」' + hqMd_(e0.c.start) + '：' + hqChangesText_(xs[0].changes)
+    : '「' + e0.c.title + '」等 ' + xs.length + ' 個分派有更新：' + hqChangesText_(xs[0].changes);
+  return hqNotifyAdmins_(keys.length === 1 ? keys[0] : '', '🔄 ' + HQ_NAME + '改了分派', text + (xs.some(function (i) { return i.e.status === 'published'; }) ? '\n本區行事曆已經照新內容改好了' : ''));
+}
+
+/**
+ * 分壇收回（這一區不用來了／舊版的刪掉分派）：收件匣標「分壇已收回」；已經放上去的勤務先留著（可能有人報名），
+ * 組長到收件匣按「從本區行事曆拿下來」。ids 可以是一個或好幾個（陣列就回傳陣列）。
+ */
+function hqWithdraw_(ids) {
+  return withSignupLock_(function () {
+    var inbox = hqInbox_();
+    var now = nowString_();
+    var told = [];
+    var out = [].concat(ids || []).map(function (id) {
+      var e = inbox[id];
+      if (!e) return { status: 'none' };
+      if (e.status === 'withdrawn' || e.status === 'cancelled') return { status: e.status };
+      var before = e.status;
+      e.status = 'withdrawn';
+      e.updatedAt = now;
+      e.withdrawnAt = now;
+      if (before !== 'new') { e.updated = true; told.push(e); } // 組長看過的才要知道
+      return { status: 'withdrawn' };
+    });
+    hqInboxSave_(inbox);
+    if (told.length) {
+      var e0 = told[0];
+      var onCal = told.filter(function (e) { return e.dutyId; }).length;
+      hqNotifyAdmins_(e0.c.category, '↩️ ' + HQ_NAME + '收回分派', '「' + e0.c.title + '」' + (told.length > 1 ? told.length + ' 個日期' : hqMd_(e0.c.start)) + '不用本區參加了' + (onCal ? '。已經放到行事曆的，請到「📥 分壇分派」按「從本區行事曆拿下來」' : ''));
+    }
+    return Array.isArray(ids) ? out : out[0];
+  });
+}
+
+/**
+ * 分壇取消活動（2026/11/29）：p = { ids, reason }。收件匣標「分壇已取消」；已經放上去的勤務自動標「取消」
+ * （行事曆劃線、不能報名，報名名單留著當紀錄）；通知組長。
+ */
+function hqCancel_(p) {
+  return withSignupLock_(function () {
+    var inbox = hqInbox_();
+    var now = nowString_();
+    var reason = String((p && p.reason) || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+    var told = [];
+    var out = (p && Array.isArray(p.ids) ? p.ids : []).map(function (id) {
+      var e = inbox[id];
+      if (!e) return { status: 'none' };
+      var before = e.status;
+      e.status = 'cancelled';
+      e.cancelReason = reason;
+      e.cancelledAt = now;
+      e.updatedAt = now;
+      if (e.dutyId) hqSyncDuty_(e);
+      if (before !== 'new' && before !== 'cancelled') { e.updated = true; told.push(e); }
+      return { status: 'cancelled' };
+    });
+    hqInboxSave_(inbox);
+    if (told.length) {
+      var e0 = told[0];
+      var onCal = told.filter(function (e) { return e.dutyId; }).length;
+      hqNotifyAdmins_(e0.c.category, '🚫 ' + HQ_NAME + '取消了活動', '「' + e0.c.title + '」' + (told.length > 1 ? told.length + ' 個日期' : hqMd_(e0.c.start)) + '取消了' + (reason ? '（' + reason + '）' : '') + (onCal ? '。本區行事曆已經標「取消」，報名的家人打開會看到' : ''));
+    }
+    return out;
+  });
+}
+
+/**
+ * 分壇收回、取消後，本區按「從本區行事曆拿下來」（2026/11/29）：body = { id }。
+ * 沒人報名＝直接刪掉那一筆勤務；有人報名＝標「取消」（名單留著當紀錄）。
+ */
+function adminHqTakeDown_(body) {
+  return withSignupLock_(function () {
+    var inbox = hqInbox_();
+    var e = hqEntryFor_(inbox, body.id);
+    if (e.status !== 'withdrawn' && e.status !== 'cancelled') throw new ApiError_('FORBIDDEN', '分壇沒有收回或取消這個分派，不能拿下來；本區不參加請按「本區不參加」');
+    if (!e.dutyId) throw new ApiError_('BAD_REQUEST', '這個分派沒有放在本區行事曆');
+    var active = readTable_(SHEETS.SIGNUPS).filter(function (s) { return s['勤務ID'] === e.dutyId && s['狀態'] !== '已取消'; }).length;
+    var how;
+    if (active) {
+      e.takenDown = true;
+      hqSyncDuty_(e);
+      if (e.syncError) throw new ApiError_('VALIDATION', e.syncError);
+      how = 'cancelled';
+      writeDutyLog_('修改勤務', HQ_NAME + '分派已收回，本區標取消（有 ' + active + ' 位報名）｜' + e.c.title + '｜' + e.c.start);
+    } else {
+      HQ_INTERNAL_ = true;
+      try { adminDeleteDuty_({ id: e.dutyId }); } finally { HQ_INTERNAL_ = false; }
+      e.dutyId = '';
+      e.takenDown = true;
+      how = 'deleted';
+      writeDutyLog_('刪除勤務', HQ_NAME + '分派已' + (e.status === 'cancelled' ? '取消' : '收回') + '，從本區行事曆拿下來｜' + e.c.title + '｜' + e.c.start);
+    }
+    e.updated = false;
+    hqInboxSave_(inbox);
+    return Object.assign(adminHqInbox_(), { how: how, signups: active });
   });
 }
 
@@ -136,7 +327,8 @@ function hqReport_(id) {
   var counted = people.filter(function (p) { return !p.accompany; });
   return {
     status: e.status, quota: e.quota || '', seenAt: e.seenAt || '', seenBy: e.seenBy || '', publishedAt: e.publishedAt || '', publishedBy: e.publishedBy || '',
-    declineReason: e.declineReason || '', count: counted.length, people: people, syncError: e.syncError || ''
+    declineReason: e.declineReason || '', count: counted.length, people: people, syncError: e.syncError || '',
+    onCalendar: !!e.dutyId, cancelReason: e.cancelReason || '', takenDown: !!e.takenDown
   };
 }
 
@@ -146,14 +338,15 @@ function hqReport_(id) {
 function adminHqInbox_() {
   var inbox = hqInbox_();
   var signups = readTableCached_(SHEETS.SIGNUPS);
-  var order = { new: 0, seen: 1, published: 2, declined: 3, withdrawn: 4 };
+  var order = { new: 0, seen: 1, published: 2, declined: 3, withdrawn: 4, cancelled: 5 };
   var items = Object.keys(inbox).map(function (id) { return inbox[id]; }).filter(hqCanSee_).map(function (e) {
     var count = e.dutyId ? signups.filter(function (s) { return s['勤務ID'] === e.dutyId && s['狀態'] !== '已取消' && s['陪同'] !== '是'; }).length : 0;
     return {
       id: e.c.id, c: e.c, status: e.status, quota: e.quota || '', note: e.note || '', groupType: e.groupType || '', group: e.group || '',
       dutyId: e.dutyId || '', count: count, updated: !!e.updated, syncError: e.syncError || '', declineReason: e.declineReason || '',
       receivedAt: e.receivedAt, seenAt: e.seenAt || '', seenBy: e.seenBy || '', publishedAt: e.publishedAt || '', publishedBy: e.publishedBy || '',
-      reply: e.reply || null, remind: e.remind || null, support: e.support || null
+      reply: e.reply || null, remind: e.remind || null, support: e.support || null,
+      changes: e.changes || [], changedAt: e.changedAt || '', cancelReason: e.cancelReason || '', cancelledAt: e.cancelledAt || '', withdrawnAt: e.withdrawnAt || '', takenDown: !!e.takenDown
     };
   }).sort(function (a, b) { return order[a.status] - order[b.status] || String(a.c.start).localeCompare(String(b.c.start)); });
   var notices = hqNoticesFor_();
@@ -208,7 +401,7 @@ function adminHqPublishMany_(body) {
     var done = 0, skipped = 0, errors = [];
     ids.forEach(function (id) {
       var e = inbox[id];
-      if (e && e.status === 'withdrawn') { skipped++; return; }
+      if (e && (e.status === 'withdrawn' || e.status === 'cancelled')) { skipped++; return; }
       try {
         hqPublishOne_(inbox, { id: id, note: body.note, quota: body.quota, groupType: body.groupType, group: body.group });
         done++;
@@ -226,6 +419,7 @@ function adminHqPublishMany_(body) {
 function hqPublishOne_(inbox, body) {
   var e = hqEntryFor_(inbox, body.id);
   if (e.status === 'withdrawn') throw new ApiError_('FORBIDDEN', '分壇已經收回這個分派，不能再放上去');
+  if (e.status === 'cancelled') throw new ApiError_('FORBIDDEN', '分壇已經取消這個活動，不能再放上去');
   e.note = String(body.note || '').replace(/\r/g, '').trim().slice(0, 500);
   e.groupType = cleanText_(body.groupType || '');
   e.group = cleanText_(body.group || '');
@@ -264,6 +458,7 @@ function adminHqDecline_(body) {
   return withSignupLock_(function () {
     var inbox = hqInbox_();
     var e = hqEntryFor_(inbox, body.id);
+    if (e.status === 'withdrawn' || e.status === 'cancelled') throw new ApiError_('FORBIDDEN', '分壇已經' + (e.status === 'cancelled' ? '取消' : '收回') + '這個分派，不用再按不參加');
     if (e.dutyId) {
       var active = readTable_(SHEETS.SIGNUPS).filter(function (s) { return s['勤務ID'] === e.dutyId && s['狀態'] !== '已取消'; }).length;
       if (active) throw new ApiError_('FORBIDDEN', '已經有 ' + active + ' 位報名，不能改成不參加；請先取消這些報名');
@@ -353,7 +548,7 @@ function adminHqReplyLocal_(body) {
     var now = nowString_();
     ids.forEach(function (id) {
       var e = hqEntryFor_(inbox, id);
-      if (e.status === 'withdrawn') return;
+      if (e.status === 'withdrawn' || e.status === 'cancelled') return;
       if (q && e.c.quotaMode !== 'assigned') throw new ApiError_('VALIDATION', '「' + e.c.title + '」的名額不是分壇分配的，不用申請；' + (e.c.quotaMode === 'self' ? '本區自己填名額就好' : '名額不限'));
       // 名額是分壇分配的才比較（不限、各區自己報的：照樣可以請別區支援，2026/11/23）
       if (sn && e.c.quotaMode === 'assigned' && e.quota && !(Number(e.quota) > Number(sn))) throw new ApiError_('VALIDATION', '「' + e.c.title + '」' + e.c.start + ' 本區名額 ' + (e.quota || '不限') + (e.quota ? ' 位' : '') + '，請別區支援的要比名額少；完全不能去請按「本區不參加」');
@@ -399,7 +594,7 @@ function hqAnswer_(p) {
  * 收件匣照一般分派收（已放到行事曆的跟著改最多人數），通知那一類組長的手機。
  */
 function hqSupportIn_(p) {
-  (p.deliver || []).forEach(function (c) { hqDeliver_(c); });
+  (p.deliver || []).forEach(function (c) { hqDeliver_(c, true); });
   var c0 = (p.deliver || [])[0];
   if (c0) {
     withSignupLock_(function () {
@@ -435,7 +630,7 @@ function hqRemind_(p) {
     var n = 0;
     (p.items || []).forEach(function (it) {
       var e = inbox[it.id];
-      if (!e || e.status === 'withdrawn' || e.status === 'declined') return;
+      if (!e || e.status === 'withdrawn' || e.status === 'declined' || e.status === 'cancelled') return;
       e.remind = { at: now, text: String(it.text || '').slice(0, 100), auto: !!p.auto };
       cats[e.c.category] = true;
       n++;

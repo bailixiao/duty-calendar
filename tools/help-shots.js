@@ -596,6 +596,49 @@ async function tplShots(c, want) {
   if (want('hq-tpl-form')) { await shot(c, path.join(OUT, 'hq-tpl-form.png'), PREP + `const a = document.querySelector('.hq-tpl-pick'); a.scrollIntoView(); const r = a.getBoundingClientRect(); const e = document.querySelector('.hq-form [name=location]').getBoundingClientRect(); return { x: 0, y: r.top + scrollY - 8, width: innerWidth, height: e.bottom - r.top + 16 };`); console.log('✓ hq-tpl-form'); }
 }
 
+/**
+ * 分壇改了什麼、取消活動（2026/11/29）：分壇開分派 → 教捨區放上去、有人報名 → 分壇改日期地點（收件匣、報名頁看得到改了什麼）
+ * → 分壇取消（看影響、寫原因）→ 教捨區收件匣看到「分壇已取消」
+ */
+const CANCEL_SHOTS = ['hq-inbox-changed', 'hq-change-signup', 'hq-cancel', 'hq-inbox-cancelled'];
+async function cancelShots(c, only) {
+  const want = (n) => !only.length || only.indexOf(n) !== -1;
+  if (!CANCEL_SHOTS.some(want)) return;
+  const go = async (url) => { await c.send('Page.navigate', { url }); await sleep(5000); };
+  const login = PREP + `const pw = document.querySelector('#admin-password'); if (pw) { pw.value = 'test-pass'; pw.form.requestSubmit(); await __wait(2500); }`;
+  const base = { title: '測試中秋晚會支援', category: '勤務', start: '2027-09-20', startTime: '17:00', endTime: '21:00', location: '測試地點', description: '請各區派人支援場地佈置、接待。', positions: [{ name: '參加' }], quotaMode: 'none', regions: ['she'] };
+  await go(BASE + 'hq/#/admin');
+  await run(c, login);
+  await run(c, PREP + `const r = await Api.admin('hqSave', { campaign: ${JSON.stringify(base)} }); localStorage.setItem('hq-cancel-id', r.campaign.id);`);
+  await go(BASE + 'she/#/admin');
+  await run(c, login);
+  await run(c, PREP + `const inbox = await Api.admin('adminHqInbox', {}); const x = inbox.items.find((y) => y.c.title === '測試中秋晚會支援' && y.status === 'new'); if (!x) throw new Error('INFO 教捨區沒收到');
+    const pub = await Api.admin('adminHqPublish', { id: x.id }); const rapi = Region.api(location.origin + '/api');
+    const duty = await fetch(rapi + '&' + new URLSearchParams({ action: 'getDuty', id: pub.dutyId })).then((r) => r.json());
+    const sr = await fetch(rapi, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ action: 'signup', dutyId: pub.dutyId, positionId: duty.data.positions[0].id, dates: ['2027-09-20'], entries: [{ name: '測試甲', identity: '道親', noTemple: true, birth: '1970' }, { name: '測試乙', identity: '壇辦', noTemple: true, birth: '1975' }] }) }).then((r) => r.json());
+    if (!sr.ok) throw new Error('INFO 報名失敗 ' + JSON.stringify(sr.error)); localStorage.setItem('hq-cancel-duty', pub.dutyId); localStorage.setItem('hq-cancel-id', x.id);`);
+  await go(BASE + 'hq/#/admin');
+  await run(c, login);
+  await run(c, PREP + `const id = localStorage.getItem('hq-cancel-id'); const r = await Api.admin('hqSave', { campaign: Object.assign(${JSON.stringify(base)}, { id, start: '2027-09-27', location: '測試活動中心' }) }); if (!r.campaign) throw new Error('INFO 改不了');`);
+  await go(BASE + 'she/#/admin');
+  await run(c, login);
+  await run(c, PREP + `location.hash = '#/admin/more'; await __wait(300); location.hash = '#/admin/hqinbox'; for (let i = 0; i < 30 && !document.querySelector('[data-open]'); i++) await __wait(300);
+    const row = [...[...document.querySelectorAll('.hq-inbox-group')].find((x) => /測試中秋晚會支援/.test(x.textContent)).querySelectorAll('[data-open]')].find((b) => /9.27/.test(b.textContent)); row.click(); for (let i = 0; i < 30 && !document.querySelector('.modal-box .hq-changes'); i++) await __wait(300); if (!document.querySelector('.modal-box .hq-changes')) throw new Error('INFO 沒有改了什麼'); await __wait(300);`);
+  if (want('hq-inbox-changed')) { await shot(c, path.join(OUT, 'hq-inbox-changed.png'), PREP + `return __box('.modal-box', 4);`); console.log('✓ hq-inbox-changed'); }
+  await run(c, PREP + `document.querySelector('.modal-box [data-close]').click(); await __wait(300); location.hash = '#/duty/' + encodeURIComponent(localStorage.getItem('hq-cancel-duty')) + '?date=2027-09-27'; for (let i = 0; i < 30 && !document.querySelector('.hq-change-banner'); i++) await __wait(300); if (!document.querySelector('.hq-change-banner')) throw new Error('INFO 報名頁沒有改了什麼'); await __wait(300);`);
+  if (want('hq-change-signup')) { await shot(c, path.join(OUT, 'hq-change-signup.png'), PREP + `const a = document.querySelector('.detail-head'); a.scrollIntoView(); const r = a.getBoundingClientRect(); const e = document.querySelector('.hq-change-banner').getBoundingClientRect(); return { x: 0, y: r.top + scrollY - 8, width: innerWidth, height: e.bottom - r.top + 16 };`); console.log('✓ hq-change-signup'); }
+  await go(BASE + 'hq/#/admin');
+  await run(c, login);
+  await run(c, PREP + `location.hash = '#/admin/hq/' + encodeURIComponent(localStorage.getItem('hq-cancel-id')); for (let i = 0; i < 40 && !document.querySelector('[data-cancel]'); i++) await __wait(300); document.querySelector('[data-cancel]').click(); for (let i = 0; i < 30 && !document.querySelector('.modal-box [name=reason]'); i++) await __wait(300); document.querySelector('.modal-box [name=reason]').value = '颱風停辦'; await __wait(300);`);
+  if (want('hq-cancel')) { await shot(c, path.join(OUT, 'hq-cancel.png'), PREP + `return __box('.modal-box', 4);`); console.log('✓ hq-cancel'); }
+  await run(c, PREP + `document.querySelector('.modal-box form').requestSubmit(); for (let i = 0; i < 40 && !/已經取消/.test(document.querySelector('[data-body]').innerText); i++) await __wait(300); if (!/已經取消/.test(document.querySelector('[data-body]').innerText)) throw new Error('INFO 沒取消');`);
+  await go(BASE + 'she/#/admin');
+  await run(c, login);
+  await run(c, PREP + `location.hash = '#/admin/more'; await __wait(300); location.hash = '#/admin/hqinbox'; for (let i = 0; i < 30 && !document.querySelector('[data-open]'); i++) await __wait(300);
+    const row = [...[...document.querySelectorAll('.hq-inbox-group')].find((x) => /測試中秋晚會支援/.test(x.textContent)).querySelectorAll('[data-open]')].find((b) => /9.27/.test(b.textContent)); row.click(); for (let i = 0; i < 30 && !/分壇已經取消/.test((document.querySelector('.modal-box') || {}).innerText || ''); i++) await __wait(300); await __wait(300);`);
+  if (want('hq-inbox-cancelled')) { await shot(c, path.join(OUT, 'hq-inbox-cancelled.png'), PREP + `return __box('.modal-box', 4);`); console.log('✓ hq-inbox-cancelled'); }
+}
+
 async function sheet(files) {
   const html = `<html><body style="margin:0;background:#bbb;display:flex;flex-wrap:wrap;gap:8px;padding:8px">${files.map((f) => `<div style="text-align:center;font:12px sans-serif"><img src="${BASE}img/help/${f}" style="height:520px;background:#fff"><br>${f}</div>`).join('')}</body></html>`;
   const tmp = path.join(os.tmpdir(), 'help-sheet.html');
@@ -652,6 +695,7 @@ async function main() {
     }
     await regionShots(c, only);
     await hqShots(c, only);
+    await cancelShots(c, only);
     await clashShots(c, only);
     await reportShots(c, only);
     await oldImportShots(c, only);

@@ -1171,6 +1171,19 @@ button.more-item { width: 100%; text-align: left; font: inherit; cursor: pointer
 .hq-inbox-note small { color: var(--ink-2); }
 .hq-inbox-link { margin: 0 0 10px; }
 .hq-desc { white-space: normal; line-height: 1.7; }
+/* 分壇改了什麼、取消、收回（2026/11/29） */
+.hq-changes { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line); border-left: 4px solid var(--notice); border-radius: var(--radius); background: var(--notice-soft); }
+.hq-changes p { margin: 0 0 4px; }
+.hq-changes ul { margin: 0 0 4px; padding-left: 1.2em; }
+.hq-changes s { color: var(--muted); }
+.hq-change-banner { font-weight: 700; }
+.hq-change-banner small { font-weight: 400; }
+.hq-impact { margin: 10px 0; }
+.hq-impact-list { list-style: none; margin: 6px 0 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.hq-impact-list li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 12px; border-top: 1px solid var(--line); }
+.hq-impact-list li:first-child { border-top: 0; }
+.hq-impact-list li span:last-child { color: var(--ink-2); text-align: right; }
+.ov-cancel th a, .ov-cancel td { text-decoration: line-through; opacity: .55; }
 @media (max-width: 520px) { .hq-form .form-grid-2, .admin-form .form-grid-2 { grid-template-columns: 1fr; } }
 /* 道二代、道三代（2026/11/22） */
 .tag-gen { background: #e6f2e6; color: #2d6a2d; border-color: #b9d8b9; }

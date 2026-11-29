@@ -231,6 +231,7 @@ function dutyToJson_(d, positions) {
     photoRemind: d['提醒上傳照片'] === '是', // 活動隔天提醒上傳照片（2026/11/24）
     cancelled: !!d['停課'], // 停課（2026/11/27）：行事曆標停課、不能報名、不算缺人、統計不算
     cancelReason: d['停課'] && d['停課'] !== '是' ? d['停課'] : '',
+    hqChange: isHqDuty_(d) ? hqDutyChange_(d) : null, // 分壇改了日期、時間、地點（2026/11/29）：報名頁最上面提醒
     hqId: isHqDuty_(d) ? String(d['來源']).slice(HQ_SOURCE_PREFIX.length) : '', // 分壇派下來的（排活動時的撞期提示不提自己，2026/11/24）
     templePick: d['報名選佛堂'] === '是', // 報名時先選佛堂、再點這個佛堂的家人
     tickets: d['登記張數'] === '是', // 報名時每人填張數（例：園遊券）

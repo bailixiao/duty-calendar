@@ -181,7 +181,9 @@ function adminUpdateDuty_(body) {
     var moveTo = null;
     var oldStart = source['開始日']; // 存檔後 source 會被更新，先記住原本的日期
     var wasSingle = (source['結束日'] || source['開始日']) === source['開始日'];
-    if (source['性質'] === '活動' && next.duty['性質'] === '活動' && wasSingle &&
+    // 分壇分派的（2026/11/29）：分壇改了一天的活動的日期，名單也一起移過去（不管性質）
+    var hqMove = HQ_INTERNAL_ && isHqDuty_(source);
+    if ((hqMove || (source['性質'] === '活動' && next.duty['性質'] === '活動')) && wasSingle &&
         next.duty['開始日'] === next.duty['結束日'] && next.duty['開始日'] !== source['開始日']) {
       moveTo = next.duty['開始日'];
     }

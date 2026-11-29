@@ -492,3 +492,72 @@ test('各區排活動時看得到那幾天別的地方有什麼（2026/11/24）�
   ]);
   assert.equal((await R.hq.admin('regionClash', { dates: ['2026-12-20'] })).error.code, 'FORBIDDEN');
 });
+
+test('分壇改了什麼、取消活動、收回後本區拿下來（2026/11/29）', async () => {
+  const R = await setup();
+  const ev = async () => (await R.she.call({ action: 'getEvents', from: '2026-12-01', to: '2026-12-31' }, 'GET')).data.duties;
+  // 兩個分派：A 會取消，B 會收回
+  const A = (await R.hq.admin('hqSave', { campaign: Object.assign({}, CAMPAIGN, { title: '測試取消的大典' }) })).data.campaign;
+  const B = (await R.hq.admin('hqSave', { campaign: Object.assign({}, CAMPAIGN, { title: '測試收回的支援', start: '2026-12-21' }) })).data.campaign;
+  assert.equal((await R.she.admin('adminHqPublish', { id: A.id })).ok, true);
+  assert.equal((await R.she.admin('adminHqPublish', { id: B.id })).ok, true);
+  const dutyA = (await ev()).find((d) => d.name === '測試取消的大典');
+  assert.equal((await R.she.call({ action: 'signup', dutyId: dutyA.id, positionId: dutyA.positions[0].id, dates: ['2026-12-20'], entries: [{ name: '測試甲', identity: '道親' }] })).ok, true);
+
+  // 改日期、地點 → 收件匣寫改了什麼，報名頁有「分壇改了」
+  let r = await R.hq.admin('hqSave', { campaign: Object.assign({}, CAMPAIGN, { id: A.id, title: '測試取消的大典', start: '2026-12-27', location: '測試新地點' }) });
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  let inbox = (await R.she.admin('adminHqInbox')).data;
+  const xa = inbox.items.find((x) => x.id === A.id);
+  assert.equal(xa.updated, true);
+  assert.deepEqual(xa.changes.map((x) => x.label), ['日期', '地點']);
+  assert.equal(xa.changes[0].from, '12/20');
+  assert.equal(xa.changes[0].to, '12/27');
+  const dA = (await R.she.call({ action: 'getDuty', id: dutyA.id }, 'GET')).data;
+  assert.match(dA.hqChange.text, /日期 12\/20 → 12\/27、地點 測試地點 → 測試新地點/);
+
+  // 取消：已取消的不能再改；本區的勤務標「取消」、不能報名，名單留著
+  assert.equal((await R.she.admin('hqCancel', { ids: [A.id] })).error.code, 'FORBIDDEN', '只有分壇能取消');
+  assert.equal((await R.hq.admin('hqCancel', { ids: [A.id], reason: '測試颱風' })).ok, true);
+  assert.equal((await R.hq.admin('hqSave', { campaign: Object.assign({}, CAMPAIGN, { id: A.id }) })).error.code, 'FORBIDDEN');
+  const dA2 = (await R.she.call({ action: 'getDuty', id: dutyA.id }, 'GET')).data;
+  assert.equal(dA2.cancelled, true);
+  assert.equal(dA2.cancelReason, '分壇已取消：測試颱風');
+  assert.equal(dA2.hqChange, null, '取消了就不用再提醒改了什麼');
+  let sum = (await R.hq.admin('hqSummary', { id: A.id })).data;
+  assert.equal(sum.campaign.status, 'cancelled');
+  assert.equal(sum.regions.find((x) => x.code === 'she').status, 'cancelled');
+  assert.equal(sum.regions.find((x) => x.code === 'she').count, 1, '報名名單留著');
+  inbox = (await R.she.admin('adminHqInbox')).data;
+  assert.equal(inbox.items.find((x) => x.id === A.id).status, 'cancelled');
+  assert.equal((await R.she.admin('adminHqPublish', { id: A.id })).error.code, 'FORBIDDEN');
+  // 取消的分壇統計不算；分壇可以從清單拿掉
+  assert.equal((await R.hq.admin('hqDelete', { id: A.id })).ok, true);
+
+  // 收回 B（不送教捨區了）→ 收件匣標「已收回」、待處理；本區勤務管理可以刪了
+  r = await R.hq.admin('hqSave', { campaign: Object.assign({}, CAMPAIGN, { id: B.id, title: '測試收回的支援', start: '2026-12-21', regions: ['main'] }) });
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  inbox = (await R.she.admin('adminHqInbox')).data;
+  const xb = inbox.items.find((x) => x.id === B.id);
+  assert.equal(xb.status, 'withdrawn');
+  assert.equal(xb.updated, true, '組長要決定拿不拿下來');
+  // 從本區行事曆拿下來：沒人報名＝刪掉
+  r = await R.she.admin('adminHqTakeDown', { id: B.id });
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.equal(r.data.how, 'deleted');
+  assert.equal((await ev()).some((d) => d.name === '測試收回的支援'), false);
+  // 還在送的分派不能拿下來
+  const C = (await R.hq.admin('hqSave', { campaign: Object.assign({}, CAMPAIGN, { title: '測試還在的', start: '2026-12-22' }) })).data.campaign;
+  assert.equal((await R.she.admin('adminHqPublish', { id: C.id })).ok, true);
+  assert.equal((await R.she.admin('adminHqTakeDown', { id: C.id })).error.code, 'FORBIDDEN');
+  // 收回後有人報名的：拿下來＝標「取消」，名單留著；勤務管理也可以自己改
+  const dutyC = (await ev()).find((d) => d.name === '測試還在的');
+  assert.equal((await R.she.call({ action: 'signup', dutyId: dutyC.id, positionId: dutyC.positions[0].id, dates: ['2026-12-22'], entries: [{ name: '測試乙', identity: '道親' }] })).ok, true);
+  assert.equal((await R.hq.admin('hqDelete', { id: C.id })).ok, true);
+  r = await R.she.admin('adminHqTakeDown', { id: C.id });
+  assert.equal(r.data.how, 'cancelled');
+  const dC = (await R.she.call({ action: 'getDuty', id: dutyC.id }, 'GET')).data;
+  assert.equal(dC.cancelReason, '分壇已收回');
+  const del = await R.she.admin('adminDeleteDuty', { id: dutyC.id });
+  assert.doesNotMatch(del.error.message, /分派/, '收回後變成本區自己的（還有報名才擋）');
+});

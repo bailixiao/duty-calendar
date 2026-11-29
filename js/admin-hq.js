@@ -10,7 +10,7 @@
   const NATURES = { 勤務: ['勤務', '支援', '烹飪', '活動'], 道務: ['法會', '課程', '會議'], 教育: ['課程', '活動'] };
   const STATUS = {
     new: ['還沒看', 'st-new'], seen: ['看過了，還沒放', 'st-seen'], published: ['已放到行事曆', 'st-ok'], declined: ['不參加', 'st-no'],
-    withdrawn: ['已收回', 'st-no'], 'not-open': ['還沒開通', 'st-off'], none: ['沒收到', 'st-off'], error: ['連不上', 'st-off']
+    withdrawn: ['已收回', 'st-no'], cancelled: ['已取消', 'st-no'], 'not-open': ['還沒開通', 'st-off'], none: ['沒收到', 'st-off'], error: ['連不上', 'st-off']
   };
   /** 這個帳號能選的類別（分壇的總務・勤務／道務／教育帳號只能選自己那一類，2026/11/22） */
   const myCats = () => { const r = (Api.adminWho() || {}).role; return CATS.filter(([v]) => r === '總管理者' || r === '唯讀' || r === v); };
@@ -96,13 +96,13 @@
         const today = new Date().toISOString().slice(0, 10);
         const next = g.items.filter((c) => c.end >= today).length;
         return `<a class="duty-card hq-card" href="#/admin/hq/overview/${encodeURIComponent(g.key)}">
-          <span class="card-main"><span class="card-title">${esc(g.items[0].title)}<small>（${g.items.length} 個日期）</small></span>
+          <span class="card-main"><span class="card-title">${cancelTag(g.items)}${esc(g.items[0].title)}<small>（${g.items.length} 個日期）</small></span>
           <span class="card-meta">${esc(catLabel(g.items[0].category))}・${esc(datesText(g.items))}</span>
           <span class="card-meta">送給 ${rs.length} 區・${next ? `還有 ${next} 個日期沒到` : '都過了'}${waiting(g.items) ? `・<b class="hq-todo-n">💬 ${waiting(g.items)} 則回覆</b>` : ''}・<strong>點開看整組總覽 ›</strong></span></span></a>`;
       }).join('')}${sentGroups(data.campaigns).filter((g) => g.items.length === 1).map((g) => g.items[0]).sort((a, b) => b.start.localeCompare(a.start)).map((c) => {
         const ok = c.regions.filter((r) => c.delivery && c.delivery[r] === 'ok').length;
         return `<a class="duty-card hq-card${c.status === 'draft' ? ' is-draft' : ''}" href="#/admin/hq/${encodeURIComponent(c.id)}">
-          <span class="card-main"><span class="card-title">${c.status === 'draft' ? '<span class="hq-st st-seen">📝 草稿</span> ' : ''}${esc(c.title)}</span>
+          <span class="card-main"><span class="card-title">${c.status === 'draft' ? '<span class="hq-st st-seen">📝 草稿</span> ' : ''}${cancelTag([c])}${esc(c.title)}</span>
           <span class="card-meta">${esc(catLabel(c.category))}・${esc(when(c))}</span>
           <span class="card-meta">${c.status === 'draft' ? `預計送給 ${c.regions.length} 區` : `送給 ${c.regions.length} 區（${esc(c.regions.map(name).join('、'))}）・送到 ${ok} 區`}${waiting([c]) ? `・<b class="hq-todo-n">💬 ${waiting([c])} 則回覆</b>` : ''}</span></span></a>`;
       }).join('')}</div>` : '<p class="panel-empty">還沒有分派。按「＋ 開新的分派」開始。</p>'}
@@ -115,6 +115,92 @@
       try { await Api.admin('hqTemplateDelete', { id: t.id }); Busy.hide(); list(body, guard); } catch (e) { Busy.hide(); if (!guard(e)) alert(e.message); }
     }));
     drawWatch(body.querySelector('[data-hq-watch]'), guard, true);
+  }
+
+  /**
+   * 修改分派時取消勾了某幾區（2026/11/29）：先問那幾區的狀況，列出來給分壇確認（「教全區：已放到行事曆・8 位報名」）。
+   * 問不到就用簡單的確認。回傳 true＝照樣存檔
+   */
+  async function withdrawOk(old, regions) {
+    const removed = old.regions.filter((r) => regions.indexOf(r) === -1);
+    if (!removed.length) return true;
+    let rows = [];
+    Busy.show('看看那幾區的情形⋯');
+    try { rows = (await Api.admin('hqSummary', { id: old.id })).regions || []; } catch (e) { /* 問不到就只列區名 */ }
+    Busy.hide();
+    return Confirm.open({
+      title: `↩️ 收回 ${removed.length} 區`,
+      rows: removed.map((code) => [regionNameOf(code), impactText([rows.find((r) => r.code === code)]) || '還沒收到']),
+      note: '這幾區不用參加了：收件匣會標「分壇已收回」，組長手機會收到通知。已經放到行事曆的，由組長按「從本區行事曆拿下來」（沒人報名就刪掉，有人報名就標取消、名單留著）。整個活動不辦了，請改用「🚫 取消這個活動」。',
+      confirmText: '確定收回並存檔', cancelText: '回去改'
+    });
+  }
+
+  /** 清單卡片上的「🚫 已取消」（一組裡取消了幾天） */
+  const cancelTag = (cs) => { const n = cs.filter((c) => c.status === 'cancelled').length; return n ? `<span class="hq-st st-no">🚫 ${n === cs.length ? '已取消' : n + ' 天取消'}</span> ` : ''; };
+
+  /**
+   * 一區受影響的情形（取消、收回前給分壇看）：xs＝那一區每個日期的回報（hqReport_）
+   * 回傳「已放到行事曆 2 天、8 位報名」「還沒放到行事曆」「不參加」；沒收到、還沒開通的回傳 ''
+   */
+  function impactText(xs) {
+    xs = xs.filter(Boolean);
+    const on = xs.filter((x) => x.onCalendar || x.status === 'published');
+    const n = on.reduce((t, x) => t + (x.count || 0), 0);
+    if (on.length) return `已放到行事曆${xs.length > 1 ? ' ' + on.length + ' 天' : ''}・${n ? n + ' 位報名' : '還沒有人報名'}`;
+    if (xs.some((x) => x.status === 'new' || x.status === 'seen')) return '還沒放到行事曆';
+    if (xs.some((x) => x.status === 'declined')) return '不參加';
+    return '';
+  }
+
+  /**
+   * 🚫 取消活動（2026/11/29）：cs＝分派（一個或同一組好幾個日期），regions＝[{code,name}]，cellOf(c, code)＝那一區的回報。
+   * 好幾個日期可以勾要取消哪幾天（還沒過的先勾）；下面即時列出各區受影響的情形；要寫原因（可空白）。
+   */
+  function cancelModal(cs, regions, cellOf, done) {
+    const today = new Date().toISOString().slice(0, 10);
+    const live = cs.filter((c) => c.status !== 'cancelled' && c.status !== 'draft');
+    if (!live.length) return;
+    const m = Modal.open(`<h2 class="modal-title">🚫 取消活動</h2>
+      <p class="modal-note">${esc(live[0].title)}</p>
+      <form class="admin-form" novalidate>
+        ${live.length > 1 ? `<fieldset class="form-block"><legend>取消哪幾個日期</legend><div class="hq-regions">${live.map((c, i) => `<label class="check"><input type="checkbox" name="pick" value="${i}"${c.end >= today ? ' checked' : ''}> ${esc(Fmt.shortDate(c.start))}</label>`).join('')}</div>
+          <button type="button" class="link-btn" data-pick-all>全選</button></fieldset>` : `<p class="muted">${esc(when(live[0]))}</p>`}
+        <div class="hq-impact" data-impact></div>
+        <label class="form-row"><span>取消的原因（各區、報名的家人看得到；可空白）</span><input class="input" name="reason" maxlength="30" placeholder="例：颱風停辦"></label>
+        <p class="hint">各區已經放到行事曆的，會自動標「取消」（劃線、不能再報名），報名名單留著當紀錄；組長的手機會收到通知。取消後不能再改，要辦請用「📋 複製成新的分派」開新的。</p>
+        <div class="form-error" data-error hidden></div>
+        <div class="modal-actions"><button type="submit" class="btn btn-danger btn-block" data-go>🚫 確定取消</button><button type="button" class="btn btn-block" data-close>不要取消</button></div>
+      </form>`);
+    const f = m.el.querySelector('form');
+    const picked = () => (live.length > 1 ? [...f.querySelectorAll('input[name=pick]:checked')].map((x) => live[Number(x.value)]) : live);
+    const paint = () => {
+      const ps = picked();
+      const lines = regions.map((r) => [r.name, impactText(ps.map((c) => cellOf(c, r.code)))]).filter(([, t]) => t);
+      const people = ps.reduce((t, c) => t + regions.reduce((u, r) => u + ((cellOf(c, r.code) || {}).count || 0), 0), 0);
+      f.querySelector('[data-impact]').innerHTML = ps.length ? `<p><strong>會影響：</strong>${ps.length > 1 ? ps.length + ' 個日期、' : ''}${lines.length} 區${people ? `，<b class="hq-todo-n">共 ${people} 位已經報名</b>` : ''}</p>
+        ${lines.length ? `<ul class="hq-impact-list">${lines.map(([n, t]) => `<li><span>${esc(n)}</span><span>${esc(t)}</span></li>`).join('')}</ul>` : '<p class="muted">各區都還沒處理。</p>'}` : '<p class="muted">請勾要取消的日期。</p>';
+      f.querySelector('[data-go]').textContent = ps.length > 1 ? `🚫 確定取消 ${ps.length} 個日期` : '🚫 確定取消';
+    };
+    paint();
+    f.addEventListener('change', paint);
+    const all = f.querySelector('[data-pick-all]');
+    if (all) all.addEventListener('click', () => { f.querySelectorAll('input[name=pick]').forEach((x) => { x.checked = true; }); paint(); });
+    m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
+    f.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const ps = picked();
+      const box = f.querySelector('[data-error]');
+      if (!ps.length) { box.textContent = '請勾要取消的日期'; box.hidden = false; return; }
+      Busy.show('取消中⋯');
+      try {
+        const r = await Api.admin('hqCancel', { ids: ps.map((c) => c.id), reason: f.elements.reason.value });
+        Busy.hide();
+        m.close();
+        if (r.failed && r.failed.length) alert(`已經取消。但 ${r.failed.join('、')} 暫時連不上，那一區還不知道；請稍後再看一次或通知他們。`);
+        done();
+      } catch (e) { Busy.hide(); box.innerHTML = errHtml(e); box.hidden = false; }
+    });
   }
 
   /** 草稿依名稱＋類別分組（同名的一起檢查、一起送出），組內照日期排、組照最早日期排 */
@@ -157,7 +243,7 @@
     const asked = (c, r) => c.replies && c.replies[r.code] && c.replies[r.code].state === 'pending';
     const quotaOf = (c, r, x) => { if (soft(c)) return 0; const q = (x && x.quota) || (c.quotaMode === 'assigned' && c.quotas ? c.quotas[r.code] : ''); return x && (x.status === 'declined' || x.status === 'not-open') ? 0 : Number(q) || 0; };
     const todoBy = {};
-    d.regions.forEach((r) => { todoBy[r.code] = cs.filter((c) => { const x = cell(c, r); return x && (x.status === 'new' || x.status === 'seen') && c.end >= today; }).length; });
+    d.regions.forEach((r) => { todoBy[r.code] = cs.filter((c) => { const x = cell(c, r); return c.status !== 'cancelled' && x && (x.status === 'new' || x.status === 'seen') && c.end >= today; }).length; });
     let totalN = 0, totalQ = 0;
     cs.forEach((c) => d.regions.forEach((r) => { const x = cell(c, r); if (x) { totalN += x.count || 0; totalQ += quotaOf(c, r, x); } }));
     const cellHtml = (c, r) => {
@@ -182,13 +268,15 @@
         <button type="button" class="btn" data-remind>📋 複製提醒文字</button>
         <button type="button" class="btn" data-xlsx>⬇ 匯出 Excel</button>
         ${readOnly() ? '' : '<button type="button" class="btn" data-copy>📋 複製成新的分派</button><button type="button" class="btn" data-save-tpl>⭐ 存成範本</button>'}
+        ${readOnly() || !cs.some((c) => c.status !== 'cancelled') ? '' : '<button type="button" class="btn btn-quiet-danger" data-cancel>🚫 取消這一組的日期</button>'}
       </div>
+      ${cs.some((c) => c.status === 'cancelled') ? `<p class="notice notice-error">🚫 已取消 ${cs.filter((c) => c.status === 'cancelled').length} 個日期（表格裡劃線的那幾天）。</p>` : ''}
       ${remindedText(cs)}
-      <p class="hint">💬＝那一區有回覆或申請調名額，等分壇回。每格：✓ 幾位＝已放到行事曆、幾位報名（有名額的寫「報名／名額」，不夠的紅字）；點數字看名字。點日期看那一天的總表、修改或刪除。</p>
+      <p class="hint">💬＝那一區有回覆或申請調名額，等分壇回。每格：✓ 幾位＝已放到行事曆、幾位報名（有名額的寫「報名／名額」，不夠的紅字）；點數字看名字。點日期看那一天的總表、修改或取消。</p>
       <div class="hq-table-wrap ov-wrap"><table class="hq-table ov-table">
         <thead><tr><th class="ov-date">日期</th>${d.regions.map((r) => `<th>${esc(r.name.replace(/區$/, ''))}${todoBy[r.code] ? `<span class="tab-alert">! ${todoBy[r.code]}</span>` : ''}</th>`).join('')}<th>合計</th></tr></thead>
         <tbody>${cs.map((c) => { const n = d.regions.reduce((s, r) => s + ((cell(c, r) || {}).count || 0), 0); const q = d.regions.reduce((s, r) => s + quotaOf(c, r, cell(c, r)), 0); return `
-          <tr class="${c.end < today ? 'ov-past' : ''}"><th class="ov-date"><a href="#/admin/hq/${encodeURIComponent(c.id)}">${esc(Fmt.shortDate(c.start))}</a></th>${d.regions.map((r) => cellHtml(c, r)).join('')}<td class="ov-sum${q && n < q ? ' ov-short' : ''}">${q ? `${n}／${q}` : n}</td></tr>`; }).join('')}</tbody>
+          <tr class="${c.end < today ? 'ov-past' : ''}${c.status === 'cancelled' ? ' ov-cancel' : ''}"><th class="ov-date"><a href="#/admin/hq/${encodeURIComponent(c.id)}">${esc(Fmt.shortDate(c.start))}</a></th>${d.regions.map((r) => cellHtml(c, r)).join('')}<td class="ov-sum${q && n < q ? ' ov-short' : ''}">${q ? `${n}／${q}` : n}</td></tr>`; }).join('')}</tbody>
       </table></div>`;
     body.querySelectorAll('[data-cell]').forEach((b) => b.addEventListener('click', () => {
       const [id, code] = b.dataset.cell.split('|');
@@ -203,8 +291,10 @@
     }));
     bindAnswers(body, rg, () => overview(body, guard, key));
     bindCopy(body, cs);
+    const cx = body.querySelector('[data-cancel]');
+    if (cx) cx.addEventListener('click', () => cancelModal(cs, d.regions, (c, code) => cell(c, { code }), () => overview(body, guard, key)));
     const hr = body.querySelector('[data-hqremind]');
-    if (hr) hr.addEventListener('click', () => remindNow(cs.filter((c) => c.end >= today), () => overview(body, guard, key)));
+    if (hr) hr.addEventListener('click', () => remindNow(cs.filter((c) => c.end >= today && c.status !== 'cancelled'), () => overview(body, guard, key)));
     body.querySelector('[data-remind]').addEventListener('click', () => {
       const text = `🙏【宏教分壇分派】${c0.title}（${cs.length} 個日期）\n\n${pending.length ? pending.map((r) => `${r.name}：還有 ${todoBy[r.code]} 天沒處理`).join('\n') + `\n\n請${catLabel(c0.category)}組長到後台「📥 分壇分派」，可以按「📅 一次放到本區行事曆」（或寫原因不參加）。` : '各區都處理好了，感恩 🙏'}`;
       const m = Modal.open(`<h2 class="modal-title">📋 提醒還沒處理的區</h2><p class="modal-note">${pending.length ? `${pending.length} 區還沒處理完。複製下面的文字傳給他們的組長：` : '各區都處理好了。'}</p>
@@ -486,6 +576,7 @@
     try { [data, tpls] = await Promise.all([Api.admin('hqList', {}), id ? [] : Api.admin('hqTemplateList', {}, true).then((x) => x.templates || []).catch(() => [])]); } catch (e) { if (guard(e, body)) return; body.innerHTML = `<p class="form-error">${errHtml(e)}</p>`; return; }
     const old = id ? data.campaigns.find((c) => c.id === id) : null;
     if (id && !old) { body.innerHTML = '<p class="panel-empty">找不到這個分派，可能已經刪掉了。<a href="#/admin">回分派清單</a></p>'; return; }
+    if (old && old.status === 'cancelled') { location.replace('#/admin/hq/' + encodeURIComponent(old.id)); return; } // 已取消的不能改
     const tpl = tplId ? tpls.find((t) => t.id === tplId) : null;
     if (tplId && !tpl) { body.innerHTML = '<p class="panel-empty">找不到這個範本，可能已經刪掉了。<a href="#/admin">回分派清單</a></p>'; return; }
     const c = old || (tpl && fromTpl(tpl)) || { title: '', category: myCats()[0][0], nature: '', start: '', end: '', startTime: '', endTime: '', location: '', attire: '', description: '', positions: [{ name: '參加' }], deadline: '', quotaMode: 'none', quotas: {}, regions: data.targets.filter((t) => t.open).map((t) => t.code) };
@@ -562,6 +653,7 @@
         const box = body.querySelector('[data-error]');
         box.hidden = true;
         if (!draft && !(await clashOk([campaign]))) return; // 撞期提醒（2026/11/23）
+        if (old && old.status !== 'draft' && !(await withdrawOk(old, campaign.regions))) return; // 取消勾的區：先看那幾區的情形（2026/11/29）
         Busy.show('送出中⋯');
         try {
           const r = await Api.admin('hqSave', { campaign, draft });
@@ -595,16 +687,20 @@
     const statusHtml = (r) => { const [l, cls] = STATUS[r.status] || [r.status, '']; return `<span class="hq-st ${cls}">${l}</span>${rp(r.code) && rp(r.code).state === 'pending' ? '<span class="ov-reply" title="有回覆，等分壇回">💬</span>' : ''}${r.status === 'declined' && r.declineReason ? `<small>${esc(r.declineReason)}</small>` : ''}${replyMini(r.code)}${r.syncError ? `<small class="form-error">更新失敗：${esc(r.syncError)}</small>` : ''}`; };
     const rg = replyGroups([c], (code) => (rows.find((x) => x.code === code) || { name: code }).name);
     const future = c.end >= new Date().toISOString().slice(0, 10);
+    const gone = c.status === 'cancelled';
+    const cancelFail = gone && c.cancelDelivery ? c.regions.filter((r) => /^error/.test(c.cancelDelivery[r] || '')) : [];
     body.innerHTML = `
       <p class="hq-back-row"><a class="back-link" href="#/admin">‹ 分派清單</a><a class="link-btn" href="#/admin/hq/overview/${encodeURIComponent(groupKey(c))}">📊 同名的整組總覽</a></p>
       <h2>${esc(c.title)}</h2>
       <p class="muted">${esc(catLabel(c.category))}・${esc(when(c))}${c.deadline ? '・報名截止 ' + esc(Fmt.shortDate(c.deadline)) : ''}・名額：${esc({ none: '不限', assigned: soft(c) ? '分壇分配（建議）' : '分壇分配（必須）', self: '各區自己報' }[c.quotaMode])}</p>
+      ${gone ? `<div class="notice notice-error"><p>🚫 <strong>這個活動已經取消</strong>（${esc(tm(c.cancelledAt))}${c.cancelledBy ? ' ' + esc(c.cancelledBy) : ''}${c.cancelReason ? '：' + esc(c.cancelReason) : ''}）。各區已經放到行事曆的標「取消」，報名名單留著；下面是各區取消時的狀況。</p>
+        ${cancelFail.length ? `<p class="form-error">${esc(cancelFail.map(regionNameOf).join('、'))} 當時連不上，還不知道取消了。${readOnly() ? '' : '<button type="button" class="btn" data-cancel-retry>再送一次</button>'}</p>` : ''}</div>` : ''}
       <div class="admin-actions">
-        ${readOnly() ? '' : `<a class="btn" href="#/admin/hq/edit/${encodeURIComponent(c.id)}">✏️ 修改</a>`}
-        ${readOnly() || !future ? '' : '<button type="button" class="btn btn-primary" data-hqremind>🔔 通知沒處理、沒報滿的區</button>'}
-        <button type="button" class="btn" data-remind>📋 複製提醒文字</button>
+        ${readOnly() || gone ? '' : `<a class="btn" href="#/admin/hq/edit/${encodeURIComponent(c.id)}">✏️ 修改</a>`}
+        ${readOnly() || !future || gone ? '' : '<button type="button" class="btn btn-primary" data-hqremind>🔔 通知沒處理、沒報滿的區</button>'}
+        ${gone ? '' : '<button type="button" class="btn" data-remind>📋 複製提醒文字</button>'}
         <button type="button" class="btn" data-xlsx>⬇ 匯出 Excel</button>
-        ${readOnly() ? '' : '<button type="button" class="btn" data-copy>📋 複製成新的分派</button><button type="button" class="btn" data-save-tpl>⭐ 存成範本</button><button type="button" class="btn btn-quiet-danger" data-del>🗑 刪除分派</button>'}
+        ${readOnly() ? '' : `<button type="button" class="btn" data-copy>📋 複製成新的分派</button><button type="button" class="btn" data-save-tpl>⭐ 存成範本</button>${gone ? '<button type="button" class="btn btn-quiet-danger" data-del>🗑 從清單拿掉</button>' : '<button type="button" class="btn btn-quiet-danger" data-cancel>🚫 取消這個活動</button>'}`}
       </div>
       ${remindedText([c])}
       ${repliesHtml(rg, false)}
@@ -614,10 +710,10 @@
         <tbody>${rows.map((r, i) => `
           <tr class="${r.people && r.people.length ? 'has-people' : ''}" data-row="${i}">
             <td>${esc(r.name)}</td><td>${statusHtml(r)}</td><td>${esc(quotaText(c, r.quota))}</td>
-            <td>${r.status === 'published' ? `<button type="button" class="link-btn" data-people="${i}">${r.count} 位 ›</button>` : '—'}</td>
+            <td>${r.status === 'published' || (r.people && r.people.length) ? `<button type="button" class="link-btn" data-people="${i}">${r.count} 位 ›</button>` : '—'}</td>
             <td>${r.status === 'published' && qOf(r) ? (qOf(r) > r.count ? `<strong>${qOf(r) - r.count}</strong>` : '✅') : '—'}</td>
           </tr>`).join('')}</tbody></table></div>
-      <p class="hint">「還沒看」「看過了，還沒放」的區，家人還報不了名；按「📋 提醒還沒處理的區」複製一段文字傳給那一區的組長。名字不含電話；陪同不算人數。</p>`;
+      <p class="hint">「還沒看」「看過了，還沒放」的區，家人還報不了名；按「📋 提醒還沒處理的區」複製一段文字傳給那一區的組長。名字不含電話；陪同不算人數。活動不辦了按「🚫 取消這個活動」（各區自動標取消）；只是某一區不用來，按「✏️ 修改」把那一區取消勾選。</p>`;
     bindAnswers(body, rg, () => summary(body, guard, id));
     bindCopy(body, [c]);
     const hr = body.querySelector('[data-hqremind]');
@@ -656,8 +752,15 @@
       } catch (e) { alert(e.message || '匯出失敗'); }
       btn.disabled = false;
     });
+    const cx = body.querySelector('[data-cancel]');
+    if (cx) cx.addEventListener('click', () => cancelModal([c], rows, (cc, code) => rows.find((r) => r.code === code), () => summary(body, guard, id)));
+    const cr = body.querySelector('[data-cancel-retry]');
+    if (cr) cr.addEventListener('click', async () => {
+      Busy.show('再送一次⋯');
+      try { const r = await Api.admin('hqCancel', { ids: [c.id], reason: c.cancelReason || '' }); Busy.hide(); if (r.failed && r.failed.length) alert(r.failed.join('、') + ' 還是連不上，請稍後再試'); summary(body, guard, id); } catch (e) { Busy.hide(); if (!guard(e)) alert(e.message); }
+    });
     if (body.querySelector('[data-del]')) body.querySelector('[data-del]').addEventListener('click', async () => {
-      const ok = await Confirm.open({ title: '確定要刪除這個分派嗎？', rows: [['名稱', c.title], ['日期', when(c)]], note: '各區的收件匣會標「分壇已收回」。已經放到行事曆、有人報名的，那一區的活動會留著，由組長自己決定。', confirmText: '確定刪除', cancelText: '不要刪除', danger: true });
+      const ok = await Confirm.open({ title: '從分派清單拿掉嗎？', rows: [['名稱', c.title], ['日期', when(c)]], note: '這個活動已經取消，各區也處理好了。拿掉後分壇這裡就看不到它的總表（各區的紀錄不受影響）。', confirmText: '拿掉', cancelText: '不要', danger: true });
       if (!ok) return;
       Busy.show('刪除中⋯');
       try { await Api.admin('hqDelete', { id: c.id }); Busy.hide(); location.hash = '#/admin'; } catch (e) { Busy.hide(); if (!guard(e)) alert(e.message); }
@@ -1228,9 +1331,9 @@
       box.innerHTML = `<div class="hq-alert" role="status">
           <div class="hq-alert-head"><span class="hq-alert-icon" aria-hidden="true">!</span>
             <div><strong>${esc(d.hqName)}：${head}</strong><small>${todo.length ? '看過按「放到本區行事曆」家人才報得了名' : '點下面的按鈕去看'}</small></div></div>
-          <ul class="hq-alert-list">${unread.slice(0, 2).map((n) => `<li><span class="hq-alert-title">📢 ${esc(n.title)}<small>公告</small></span></li>`).join('')}${ans.slice(0, 2).map((g) => `<li><span class="hq-alert-title">💬 ${esc(g[0].c.title)}<small>分壇回覆</small></span><span class="hq-alert-dates">${esc(answerText(g[0].reply))}</span></li>`).join('')}${gs.slice(0, 4).map((g) => { const upd = g.some((x) => x.updated && x.status === 'published'); return `<li>
-            <span class="hq-alert-title">${upd ? '🔄 ' : ''}${esc(g[0].c.title)}<small>${esc(catLabel(g[0].c.category))}</small></span>
-            <span class="hq-alert-dates">${g.length > 1 ? `<b>${g.length} 個日期</b>：` : ''}${esc(shortDates(g, 4))}${upd ? '（分壇有更新）' : ''}</span></li>`; }).join('')}
+          <ul class="hq-alert-list">${unread.slice(0, 2).map((n) => `<li><span class="hq-alert-title">📢 ${esc(n.title)}<small>公告</small></span></li>`).join('')}${ans.slice(0, 2).map((g) => `<li><span class="hq-alert-title">💬 ${esc(g[0].c.title)}<small>分壇回覆</small></span><span class="hq-alert-dates">${esc(answerText(g[0].reply))}</span></li>`).join('')}${gs.slice(0, 4).map((g) => { const t = g.filter(pendingOf); const cx = t.some((x) => x.status === 'cancelled'); const wd = t.some((x) => x.status === 'withdrawn'); const upd = t.some((x) => x.updated && x.status === 'published'); const icon = cx ? '🚫 ' : wd ? '↩️ ' : upd ? '🔄 ' : ''; const why = cx ? '（分壇已取消）' : wd ? '（分壇已收回）' : upd ? '（分壇有更新）' : ''; return `<li>
+            <span class="hq-alert-title">${icon}${esc(g[0].c.title)}<small>${esc(catLabel(g[0].c.category))}</small></span>
+            <span class="hq-alert-dates">${t.length > 1 ? `<b>${t.length} 個日期</b>：` : ''}${esc(shortDates(t, 4))}${why}</span></li>`; }).join('')}
             ${gs.length > 4 ? `<li class="muted">還有 ${gs.length - 4} 個活動⋯</li>` : ''}</ul>
           <a class="btn btn-primary hq-alert-btn" href="#/admin/hqinbox">📥 去${todo.length ? '處理分派' : '看看'} ›</a></div>`;
     };
@@ -1271,12 +1374,12 @@
             <div class="hq-inbox-rows">${g.map((x) => { const [l, cls] = STATUS[x.status] || [x.status, '']; return `
               <button type="button" class="hq-inbox-row${pendingOf(x) ? ' is-todo' : ''}" data-open="${d.items.indexOf(x)}">
                 <span class="hq-inbox-when">${esc(when(x.c))}</span>
-                <span class="hq-inbox-st"><span class="hq-st ${cls}">${l}</span>${x.status === 'published' ? `<small>${x.count} 位報名</small>` : ''}${x.updated ? '<span class="hq-st st-new">分壇有更新</span>' : ''}</span>
+                <span class="hq-inbox-st"><span class="hq-st ${cls}">${l}</span>${x.status === 'published' ? `<small>${x.count} 位報名</small>` : ''}${(x.status === 'withdrawn' || x.status === 'cancelled') && x.dutyId && !x.takenDown ? `<small>${x.status === 'cancelled' ? '行事曆已標取消' : '還在本區行事曆'}${x.count ? '・' + x.count + ' 位報名' : ''}</small>` : ''}${x.updated && !(x.status === 'withdrawn' || x.status === 'cancelled') ? '<span class="hq-st st-new">分壇有更新</span>' : ''}</span>
                 <span class="hq-inbox-go" aria-hidden="true">›</span>
               </button>`; }).join('')}</div>
             ${groupNotes(g)}
             ${fresh > 1 ? `<button type="button" class="btn btn-primary btn-block hq-group-pub" data-group-pub="${gi}">📅 這 ${fresh} 個日期一次放到本區行事曆</button>` : ''}
-            ${g.some((x) => x.status !== 'withdrawn') ? `<button type="button" class="btn btn-block hq-reply-btn" data-reply="${gi}">💬 回覆分壇${g.some((x) => x.c.quotaMode === 'assigned') ? '／調名額' : ''}／請別區支援</button>` : ''}
+            ${g.some((x) => !(x.status === 'withdrawn' || x.status === 'cancelled')) ? `<button type="button" class="btn btn-block hq-reply-btn" data-reply="${gi}">💬 回覆分壇${g.some((x) => x.c.quotaMode === 'assigned') ? '／調名額' : ''}／請別區支援</button>` : ''}
           </section>`; }).join('')}</div>` : '<p class="panel-empty">目前沒有分壇分派。</p>'}
         <div class="hq-watch" data-hq-watch></div>`;
       body.querySelectorAll('[data-read]').forEach((b) => b.addEventListener('click', async () => {
@@ -1308,7 +1411,7 @@
     /** 每一組下面：分壇的提醒、本區的回覆和分壇怎麼回 */
     function groupNotes(g) {
       const out = [];
-      const rm = g.filter((x) => x.remind && x.status !== 'declined' && x.status !== 'withdrawn').sort((a, b) => b.remind.at.localeCompare(a.remind.at));
+      const rm = g.filter((x) => x.remind && x.status !== 'declined' && !(x.status === 'withdrawn' || x.status === 'cancelled')).sort((a, b) => b.remind.at.localeCompare(a.remind.at));
       if (rm.length && (g.some(pendingOf) || g.some((x) => /還差/.test((x.remind || {}).text || '')))) {
         out.push(`<p class="hq-remind-line">🔔 分壇${rm[0].remind.auto ? '截止前' : ''}提醒（${esc(rm[0].remind.at.slice(5, 10).replace('-', '/'))}）：${esc(rm.slice(0, 3).map((x) => (g.length > 1 ? Fmt.shortDate(x.c.start).replace(/（.）/, '') + ' ' : '') + x.remind.text).join('、'))}${rm.length > 3 ? '⋯' : ''}</p>`);
       }
@@ -1325,7 +1428,7 @@
     }
     /** 回覆分壇／申請調名額：同一組的日期可以一起回 */
     function replyModal(g) {
-      const xs = g.filter((x) => x.status !== 'withdrawn');
+      const xs = g.filter((x) => !(x.status === 'withdrawn' || x.status === 'cancelled'));
       if (!xs.length) return;
       const c = xs[0].c;
       const assigned = xs.some((x) => x.c.quotaMode === 'assigned');
@@ -1417,7 +1520,11 @@
       const groups = await groupsP;
       const types = [...new Set(groups.map((g) => g.type))];
       const c = x.c;
-      const can = x.status !== 'withdrawn';
+      const can = !(x.status === 'withdrawn' || x.status === 'cancelled');
+      const chg = x.changes && x.changes.length && x.changedAt && !(x.status === 'withdrawn' || x.status === 'cancelled') ? `<div class="hq-changes"><p><strong>🔄 分壇 ${esc(tm(x.changedAt))} 改了：</strong></p><ul>${x.changes.map((y) => `<li>${esc(y.label)}${y.from || y.to ? `：<s>${esc(y.from || '（沒寫）')}</s> → <b>${esc(y.to || '（沒寫）')}</b>` : '有改'}</li>`).join('')}</ul>${x.status === 'published' ? '<p class="muted">本區行事曆已經照新內容改好了' + (x.count ? '，已經報名的 ' + x.count + ' 位家人打開報名頁會看到改了什麼' : '') + '。</p>' : ''}</div>` : '';
+      const goneNote = x.status === 'cancelled' ? `<div class="notice notice-error"><p>🚫 <strong>分壇已經取消這個活動</strong>${x.cancelReason ? '：' + esc(x.cancelReason) : ''}（${esc(tm(x.cancelledAt))}）</p>${x.dutyId && !x.takenDown ? `<p>${x.count ? `本區行事曆上已經自動標「取消」，報名的 ${x.count} 位家人打開會看到，名單留著當紀錄。` : '本區行事曆上已經自動標「取消」。沒有人報名，可以直接拿下來。'}</p>` : x.takenDown ? '<p>已經從本區行事曆拿下來了。</p>' : ''}</div>`
+        : x.status === 'withdrawn' ? `<div class="notice"><p>↩️ <strong>分壇收回了，本區不用參加</strong>${x.withdrawnAt ? '（' + esc(tm(x.withdrawnAt)) + '）' : ''}。</p>${x.dutyId && !x.takenDown ? `<p>這個活動還在本區行事曆上${x.count ? `，已經有 ${x.count} 位報名` : ''}。按「從本區行事曆拿下來」：${x.count ? '有人報名，會標「取消」（劃線、不能再報名），名單留著當紀錄' : '沒有人報名，會直接刪掉'}。要留著自己辦也可以，到勤務管理照一般的勤務改。</p>` : x.takenDown ? `<p>${x.dutyId ? '本區行事曆上已經標「取消」。' : '已經從本區行事曆拿下來了。'}</p>` : ''}</div>` : '';
+      const canDown = (x.status === 'withdrawn' || x.status === 'cancelled') && x.dutyId && !x.takenDown && !(x.status === 'cancelled' && x.count);
       const m = Modal.open(`
         <h2 class="modal-title">📣 ${esc(c.title)}</h2>
         <dl class="modal-rows">
@@ -1430,7 +1537,8 @@
           <div><dt>狀態</dt><dd>${esc((STATUS[x.status] || [x.status])[0])}${x.status === 'published' ? `（${x.count} 位報名）` : ''}${x.declineReason ? '：' + esc(x.declineReason) : ''}</dd></div>
         </dl>
         ${c.description ? `<p class="hq-desc">${esc(c.description).replace(/\n/g, '<br>')}</p>` : ''}
-        ${x.status === 'withdrawn' ? '<p class="notice">分壇已經收回這個分派。已經放到行事曆的活動還在，要不要留由本區決定（沒人報名的可以到勤務管理刪除）。</p>' : ''}
+        ${goneNote}
+        ${chg}
         ${x.syncError ? `<p class="form-error">分壇的更新沒有套用成功：${esc(x.syncError)}</p>` : ''}
         ${can ? `<form class="admin-form" novalidate>
           ${c.quotaMode === 'self' ? `<label class="form-row"><span>本區要幾位（分壇要各區自己報名額）</span><input class="input" name="quota" inputmode="numeric" maxlength="4" value="${esc(x.quota || '')}"></label>` : ''}
@@ -1443,8 +1551,20 @@
             ${x.status === 'published' ? `<a class="btn btn-block" href="#/admin/duty/${encodeURIComponent(x.dutyId)}">看報名名單</a>` : ''}
             ${x.status !== 'declined' ? '<button type="button" class="btn btn-block btn-quiet-danger" data-decline>本區不參加</button>' : ''}
             <button type="button" class="btn btn-block" data-close>返回</button>
-          </div></form>` : '<div class="modal-actions"><button type="button" class="btn btn-block" data-close>返回</button></div>'}`);
+          </div></form>` : `<div class="modal-actions">${canDown ? `<button type="button" class="btn btn-primary btn-block" data-takedown>${x.count ? '🚫 在本區行事曆標「取消」' : '🗑 從本區行事曆拿下來'}</button>` : ''}${x.dutyId ? `<a class="btn btn-block" href="#/admin/duty/${encodeURIComponent(x.dutyId)}">看報名名單</a>` : ''}<button type="button" class="btn btn-block" data-close>返回</button></div>`}`);
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
+      const td = m.el.querySelector('[data-takedown]');
+      if (td) td.addEventListener('click', async () => {
+        try {
+          const r = await act('adminHqTakeDown', { id: x.id }, '處理中⋯');
+          if (!r) return;
+          m.close();
+          draw();
+          body.insertAdjacentHTML('afterbegin', `<div class="notice notice-success" role="status"><p>✅ ${r.how === 'deleted' ? '已經從本區行事曆拿下來' : `本區行事曆已標「取消」，${r.signups} 位報名的名單留著`}：${esc(c.title)}</p></div>`);
+          if (window.CalendarPage) CalendarPage.refresh();
+          AdminPage.clearMemo();
+        } catch (e) { alert(e.message || '沒有成功，請再試一次'); }
+      });
       const f = m.el.querySelector('form');
       if (!f) return;
       const gSel = f.elements.group;

@@ -121,6 +121,7 @@
           <h1 class="detail-title">${esc(d.name)}</h1>
         </header>
         ${d.cancelled ? `<p class="notice notice-error cancel-banner" role="status">🚫 這一天${esc(Fmt.cancelLabel(d))}${d.cancelReason ? '：' + esc(d.cancelReason) : ''}</p>` : ''}
+        ${d.hqChange && !d.cancelled ? `<p class="notice hq-change-banner" role="status">🔄 宏教分壇 ${esc(Fmt.shortDate(d.hqChange.at).replace(/（.）/, ''))} 改了：${esc(d.hqChange.text)}${'<br><small>已經報名的不用重新報名，請照新的' + (/日期|時間/.test(d.hqChange.text) ? '時間' : '內容') + '來。</small>'}</p>` : ''}
         <div id="duty-flash">${flash || ''}</div>
         <dl class="detail-info">
           ${info.map((row) => `<div><dt>${row[0]}</dt><dd>${esc(row[1])}</dd></div>`).join('')}

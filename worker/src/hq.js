@@ -17,6 +17,9 @@ const HQ_NAME_TEXT = '宏教分壇';
 
 export function createHq({ gs, store, cross, openRegions, localAiKey }) {
   const err = (code, msg, details) => new gs.ApiError_(code, msg, details);
+  /** 已經送出、還沒取消的（舊資料沒有 status 也算） */
+  const isSent = (c) => c.status !== 'draft' && c.status !== 'cancelled';
+  const CANCELLED_MSG = '這個分派已經取消了，不能再改；要辦請按「📋 複製成新的分派」開一個新的';
   const list = () => { try { const a = JSON.parse(store.getProp('HQ_CAMPAIGNS') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
   const save = (a) => store.setProp('HQ_CAMPAIGNS', JSON.stringify(a));
   /** read＝只看的功能（清單、總表、整組總覽、統計）：唯讀帳號也可以（2026/11/22） */
@@ -116,7 +119,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
       try { await cross(r, 'hqDeliver', forRegion(c, r)); result[r] = 'ok'; } catch (e) { result[r] = 'error：' + ((e && e.message) || e); }
     }));
     await Promise.all((removed || []).filter((r) => open.has(r)).map(async (r) => {
-      try { await cross(r, 'hqWithdraw', c.id); } catch (e) { /* 收不回就算了 */ }
+      try { await cross(r, 'hqWithdraw', [c.id]); } catch (e) { /* 收不回就算了 */ }
     }));
     return result;
   }
@@ -134,6 +137,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
     const all = list();
     const old = body.campaign && body.campaign.id ? all.find((x) => x.id === body.campaign.id) : null;
     if (body.campaign && body.campaign.id && !old) throw err('NOT_FOUND', '找不到這個分派，可能已經刪掉了');
+    if (old && old.status === 'cancelled') throw err('FORBIDDEN', CANCELLED_MSG);
     // 草稿（2026/11/22，從檔案匯入的先存草稿）：存起來不送；已經送出的不能再變回草稿
     const draft = !!body.draft && (!old || old.status === 'draft');
     guardCat(who, old);
@@ -165,6 +169,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
     const made = items.map((it, i) => {
       const old = it && it.id ? all.find((x) => x.id === it.id) : null;
       if (it && it.id && !old) { errors.push({ message: '第 ' + (i + 1) + ' 筆找不到，可能已經刪掉了' }); return null; }
+      if (old && old.status === 'cancelled') { errors.push({ message: '第 ' + (i + 1) + ' 筆（' + old.start + '）：' + CANCELLED_MSG }); return null; }
       const draft = !!body.draft && (!old || old.status === 'draft');
       try {
         guardCat(who, old);
@@ -191,7 +196,9 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
           ms.forEach((m, i) => { m.c.delivery[r] = (res && res[i]) || 'ok'; });
         } catch (e) { ms.forEach((m) => { m.c.delivery[r] = 'error：' + ((e && e.message) || e); }); }
       }));
-      await Promise.all([].concat(...send.map((m) => m.removed.filter((r) => open.has(r)).map((r) => cross(r, 'hqWithdraw', m.c.id).catch(() => {})))));
+      const out = {};
+      send.forEach((m) => m.removed.filter((r) => open.has(r)).forEach((r) => { (out[r] = out[r] || []).push(m.c.id); }));
+      await Promise.all(Object.keys(out).map((r) => cross(r, 'hqWithdraw', out[r]).catch(() => {}))); // 每一區只叫一次（通知只送一則）
     }
     const byId = {};
     made.forEach((m) => { byId[m.c.id] = m.c; });
@@ -199,16 +206,54 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
     save(next);
     return { saved: made.length, sent: send.length, campaigns: made.map((m) => m.c) };
   };
-  /** 刪掉分派：各區收回（已經放上行事曆的留著，組長自己決定） */
+  /** 刪掉分派：已經取消的＝只從分壇的清單拿掉（各區已經處理好了）；還在送的＝各區收回（已經放上行事曆的留著，組長自己決定） */
   special.hqDelete = async (body, curRegion) => {
     const who = requireHqAdmin(body, curRegion);
     const all = list();
     const c = all.find((x) => x.id === body.id);
     if (!c) throw err('NOT_FOUND', '找不到這個分派');
     guardCat(who, c);
-    if (c.status !== 'draft') await deliver({ id: c.id, regions: [] }, c.regions);
+    if (isSent(c)) await deliver({ id: c.id, regions: [] }, c.regions);
     save(all.filter((x) => x.id !== c.id));
     return { deleted: c.id };
+  };
+  /**
+   * 🚫 取消活動（2026/11/29）：body = { ids, reason }。分派標「已取消」留在清單（總表看得到各區當時的狀況）；
+   * 各區收件匣標「分壇已取消」，已經放到行事曆的勤務自動標「取消」（劃線、不能報名，報名名單留著），通知組長。
+   * 每一區只叫一次（同一組好幾個日期一起取消，通知也只有一則）。
+   */
+  special.hqCancel = async (body, curRegion) => {
+    const who = requireHqAdmin(body, curRegion);
+    const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+    if (!ids.length) throw err('BAD_REQUEST', '請勾要取消哪幾個日期');
+    if (ids.length > 200) throw err('BAD_REQUEST', '一次最多 200 個日期');
+    const reason = String(body.reason || '').replace(/\s+/g, ' ').trim();
+    if (reason.length > 30) throw err('VALIDATION', '取消的原因最多 30 個字');
+    const all = list();
+    const cs = all.filter((x) => ids.indexOf(x.id) !== -1);
+    if (!cs.length) throw err('NOT_FOUND', '找不到這些分派，可能已經刪掉了');
+    cs.forEach((c) => guardCat(who, c));
+    if (cs.some((c) => c.status === 'draft')) throw err('BAD_REQUEST', '草稿還沒送出，直接刪除就好');
+    // 已經取消、但上次有區連不上的：再按一次只送給那幾區
+    const retry = (c) => c.status === 'cancelled' && c.cancelDelivery && c.regions.some((r) => /^error/.test(c.cancelDelivery[r] || ''));
+    const todo = cs.filter((c) => isSent(c) || retry(c));
+    const open = await openSet();
+    const byRegion = {};
+    todo.forEach((c) => c.regions.forEach((r) => { if (open.has(r) && (isSent(c) || /^error/.test(c.cancelDelivery[r] || ''))) (byRegion[r] = byRegion[r] || []).push(c.id); }));
+    const result = {};
+    await Promise.all(Object.keys(byRegion).map(async (r) => {
+      try { await cross(r, 'hqCancel', { ids: byRegion[r], reason }); result[r] = 'ok'; } catch (e) { result[r] = 'error：' + ((e && e.message) || e); }
+    }));
+    const now = gs.nowString_();
+    todo.forEach((c) => {
+      if (retry(c)) { c.regions.forEach((r) => { if (result[r]) c.cancelDelivery[r] = result[r]; }); return; }
+      Object.assign(c, { status: 'cancelled', cancelledAt: now, cancelledBy: who.account || '總管理者', cancelReason: reason });
+      c.cancelDelivery = {};
+      c.regions.forEach((r) => { c.cancelDelivery[r] = open.has(r) ? result[r] : 'not-open'; });
+    });
+    save(all);
+    const failed = Object.keys(result).filter((r) => result[r] !== 'ok');
+    return { cancelled: todo.length, failed: failed.map((r) => regionName(r)) };
   };
   /** 一次刪好幾個草稿（同名草稿整組刪）；已經送出的不在這裡刪 */
   special.hqDeleteDrafts = async (body, curRegion) => {
@@ -253,7 +298,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
     const who = requireHqAdmin(body, curRegion, true);
     const from = DATE.test(String(body.from || '')) ? body.from : '0000-00-00';
     const to = DATE.test(String(body.to || '')) ? body.to : '9999-99-99';
-    const cs = list().filter((x) => x.status !== 'draft' && canCat(who, x.category) && x.start >= from && x.start <= to).sort((a, b) => a.start.localeCompare(b.start));
+    const cs = list().filter((x) => isSent(x) && canCat(who, x.category) && x.start >= from && x.start <= to).sort((a, b) => a.start.localeCompare(b.start));
     if (!cs.length) return { campaigns: [], regions: [], cells: {} };
     return collect(cs, 'hqCountMany');
   };
@@ -695,7 +740,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
     const who = requireHqAdmin(body, curRegion);
     const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
     const today = gs.todayString_();
-    const cs = list().filter((c) => ids.indexOf(c.id) !== -1 && c.status !== 'draft' && c.end >= today);
+    const cs = list().filter((c) => ids.indexOf(c.id) !== -1 && isSent(c) && c.end >= today);
     cs.forEach((c) => guardCat(who, c));
     return remindAll(cs, false, who.account || '總管理者');
   };
@@ -704,7 +749,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
   async function autoRemind() {
     const today = gs.todayString_();
     const day = (ymd) => Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10)) / 86400000;
-    const cs = list().filter((c) => c.status !== 'draft' && c.autoRemind !== false && day(c.deadline || c.start) - day(today) === REMIND_DAYS);
+    const cs = list().filter((c) => isSent(c) && c.autoRemind !== false && day(c.deadline || c.start) - day(today) === REMIND_DAYS);
     return remindAll(cs, true, '');
   }
 
@@ -840,7 +885,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
   /** 分壇那一邊：送給這一區、和 from～to 重疊的分派（草稿不算） */
   function onDates(p) {
     const region = String((p && p.region) || ''), from = String((p && p.from) || ''), to = String((p && p.to) || '');
-    return list().filter((c) => c.status !== 'draft' && (c.regions || []).indexOf(region) !== -1 && c.start <= to && (c.end || c.start) >= from)
+    return list().filter((c) => isSent(c) && (c.regions || []).indexOf(region) !== -1 && c.start <= to && (c.end || c.start) >= from)
       .map((c) => ({ id: c.id, start: c.start, end: c.end || c.start, name: c.title, startTime: c.startTime || '', endTime: c.endTime || '', location: c.location || '' }));
   }
 
@@ -941,7 +986,8 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
   function rpc(method, payload) {
     if (method === 'hqDeliver') return gs.hqDeliver_(payload);
     // 一次收好幾筆（同名草稿一起送出，2026/11/22）：一筆失敗不影響其他筆
-    if (method === 'hqDeliverMany') return (Array.isArray(payload) ? payload : []).map((c) => { try { gs.hqDeliver_(c); return 'ok'; } catch (e) { return 'error：' + ((e && e.message) || e); } });
+    if (method === 'hqDeliverMany') return gs.hqDeliverMany_(payload);
+    if (method === 'hqCancel') return gs.hqCancel_(payload);
     if (method === 'hqWithdraw') return gs.hqWithdraw_(payload);
     if (method === 'hqReport') return gs.hqReport_(payload);
     if (method === 'hqReportMany') return (Array.isArray(payload) ? payload : []).map((id) => gs.hqReport_(id));
@@ -949,7 +995,7 @@ export function createHq({ gs, store, cross, openRegions, localAiKey }) {
     if (method === 'hqCountMany') return (Array.isArray(payload) ? payload : []).map((id) => { const x = gs.hqReport_(id); delete x.people; return x; });
     // 教全區把 AI 金鑰借給分壇（只有 Durable Object 之間叫得到）
     // 上下溝通（2026/11/23）
-    if (method === 'hqAnswer') { (Array.isArray(payload.deliver) ? payload.deliver : []).forEach((c) => gs.hqDeliver_(c)); return gs.hqAnswer_(payload); }
+    if (method === 'hqAnswer') { (Array.isArray(payload.deliver) ? payload.deliver : []).forEach((c) => gs.hqDeliver_(c, true)); return gs.hqAnswer_(payload); }
     if (method === 'hqRemind') return gs.hqRemind_(payload);
     if (method === 'hqClash') return gs.hqClash_(payload);
     if (method === 'hqSupportIn') return gs.hqSupportIn_(payload);
