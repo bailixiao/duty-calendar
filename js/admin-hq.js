@@ -46,7 +46,7 @@
     });
   }
 
-  /** 分派可以送的區（教全區＋12 區，不含分壇）：[[代號, 區名]] */
+  /** 分派可以送的區（教全區＋14 區，不含分壇）：[[代號, 區名]] */
   const regionList = () => [['main', '教全區']].concat(Object.entries((window.Region && Region.REGIONS) || {}).filter(([c]) => c !== 'hq'));
   const regionNameOf = (code) => (regionList().find(([c]) => c === code) || [code, code])[1];
   /** 「11/23 14:18」 */
@@ -82,7 +82,7 @@
     const waiting = (cs) => cs.reduce((n, c) => n + Object.values(c.replies || {}).filter((x) => x && x.state === 'pending').length, 0);
     body.innerHTML = `
       <div class="notice"><p>📣 <strong>分派</strong>：開一個活動送給各區。各區的<strong>總務・勤務／道務／教育組長</strong>會在後台先看到，看過按「放到本區行事曆」才會出現在那一區的行事曆，家人在自己區報名；這裡的總表看得到每一區的狀態、人數和名字。</p>
-      <p class="muted">13 區已開通 ${openN} 區；還沒開通的區收不到。</p></div>
+      <p class="muted">${data.targets.length} 區已開通 ${openN} 區；還沒開通的區收不到。</p></div>
       ${readOnly() ? '<p class="role-note">👀 唯讀帳號：看得到各區的狀況、報名人數和統計，不能開或修改分派。</p>' : '<div class="admin-actions"><a class="btn btn-primary" href="#/admin/hq/new">＋ 開新的分派</a><a class="btn" href="#/admin/hq/import">📄 從檔案匯入行事曆</a></div>'}
       ${tpls.length ? `<details class="hq-tpls"><summary>⭐ 固定活動範本（${tpls.length}）<small>點一個就帶入內容，填日期就能送出</small></summary>
         <div class="hq-tpl-list">${tpls.map((t, i) => `<div class="hq-tpl"><a class="hq-tpl-go" href="#/admin/hq/tpl/${encodeURIComponent(t.id)}"><strong>${esc(t.name)}</strong><small>${esc([catLabel(t.category), t.startTime ? t.startTime + (t.endTime ? '–' + t.endTime : '') : '', t.location].filter(Boolean).join('・'))}・送給 ${t.regions.length} 區</small><span class="hq-tpl-use">用這個開 ›</span></a><button type="button" class="btn btn-quiet-danger hq-tpl-del" data-tpl-del="${i}" aria-label="刪除範本 ${esc(t.name)}">🗑</button></div>`).join('')}</div></details>` : ''}

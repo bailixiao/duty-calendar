@@ -6,7 +6,7 @@ import { REGIONS } from './regions.js';
 import { geminiGenerate } from './async-actions.js';
 
 export const HQ_CODE = 'hq';
-/** 分派可以送的區：教全區（main）＋ 12 區（不含分壇自己） */
+/** 分派可以送的區：教全區（main）＋ 14 區（不含分壇自己） */
 export const TARGETS = [['main', '教全區']].concat(Object.entries(REGIONS).filter(([code]) => code !== HQ_CODE));
 const TARGET_CODES = TARGETS.map(([c]) => c);
 const CATS = ['勤務', '道務', '教育'];

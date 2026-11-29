@@ -46,7 +46,7 @@ test('區代號：沒帶是教全區（main），認得的代號照用，不認�
   assert.equal(of('?action=getEvents&region=zhen'), 'zhen');
   assert.equal(of('?region=abc'), null);
   assert.equal(of('?region=__proto__'), null);
-  assert.equal(Object.keys(regions.REGIONS).length, 13); // 12 區＋宏教分壇（hq）
+  assert.equal(Object.keys(regions.REGIONS).length, 15); // 14 區＋宏教分壇（hq）
 });
 
 test('每一區自己的網站（2026/11/26）：前後端的網站名稱一樣、網頁用網域認區、舊網址轉過去', async () => {

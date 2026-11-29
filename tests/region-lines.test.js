@@ -77,9 +77,9 @@ test('月曆：每一格「幾號 區別」程式直接讀，月份看前面的�
   assert.equal(RL.calendar(cal.map((l) => l.replace(/全/g, '')), '教全區', 2026), null);
 });
 
-test('區的清單和 js/region.js 一樣（教全區＋12 區，不含宏教分壇）', () => {
+test('區的清單和 js/region.js 一樣（教全區＋14 區，不含宏教分壇）', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'js', 'region.js'), 'utf8');
   const names = [...src.match(/const REGIONS = \{([\s\S]*?)\};/)[1].matchAll(/'(教.區)'/g)].map((m) => m[1]);
-  assert.equal(names.length, 12);
+  assert.equal(names.length, 14);
   assert.deepEqual(RL.NAMES.slice().sort(), ['教全區'].concat(names).sort());
 });

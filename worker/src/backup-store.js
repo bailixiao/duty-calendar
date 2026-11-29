@@ -1,4 +1,4 @@
-// 分區（2026/11/19）：每週自動備份。13 區的資料各自備份一份，存在另一個 Durable Object「backup」（不是那一區自己的），
+// 分區（2026/11/19）：每週自動備份。15 區的資料各自備份一份，存在另一個 Durable Object「backup」（不是那一區自己的），
 // 那一區的資料被誤刪、改壞時還能還原。每區留最近 8 份；太大的切成多段存（SQLite 一列最多 2MB）。
 // 還原用 tools/region-backup.js（要 REGION_ADMIN_KEY），見 docs/multi-region.md 3.5。
 const CHUNK = 1000000;
