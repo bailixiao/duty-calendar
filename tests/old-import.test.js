@@ -68,6 +68,8 @@ test('分壇勤務工作分配表的規則：各區新增、分壇匯入的提�
   assert.match(p, /志工團的「第 X 組」：1＝真、志/);
   assert.match(p, /烹飪團的「第 X 組」.*三＝志、慧/);
   assert.match(p, /絕對不能混用/);
+  assert.match(p, /「學苑」→「學苑烹飪」/);
+  assert.match(p, /「統班志工」/);
   assert.match(p, /只整理「教全區」（教全）有份的/);
   assert.match(p, /團的工作（本區團員要知道）/);
   const h = env.fn('hqImportPrompt_')('', '');
