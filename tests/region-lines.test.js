@@ -7,7 +7,7 @@ const RL = require('../js/region-lines.js');
 const ROSTER = [
   '115年度測試輪值表',
   '日期 工作 區別 備註',
-  '04/12~04/19 香積 真善 第一組',
+  '04/12~04/19 香積 真善 自備圍裙',
   '05/03 環保 美志',
   '05/17 打掃 孝仁',
   '06/14 煮飯 勇定',
@@ -44,6 +44,17 @@ test('很多區的表：只留表頭和本區那幾行（前 3 後 2）；沒有
   assert.deepEqual(RL.pick(notice, '教全區'), { kind: 'all', lines: notice });
   // 區名不是「教X區」（例：宏教分壇）→ 整頁
   assert.equal(RL.pick(ROSTER, '宏教分壇').kind, 'all');
+});
+
+test('團名、組別的行也留給 AI（全團的工作、組別要換成區）', () => {
+  const t = ROSTER.slice();
+  t.push('10/25 統班 第三組', '11/01 烹飪團 全團', '12/27 執禮 乾一');
+  const r = RL.pick(t, '教全區');
+  assert.notEqual(r.kind, 'skip');
+  ['第三組', '烹飪團', '乾一'].forEach((w) => assert.ok(r.lines.some((l) => l.indexOf(w) !== -1), w));
+  // 沒有本區、但有團的工作 → 不跳過
+  const noMine = ROSTER.map((l) => l.replace('慈理捨全真', '慈理捨真')).concat(['11/01 烹飪團 全團']);
+  assert.notEqual(RL.pick(noMine, '教全區').kind, 'skip');
 });
 
 test('月曆：每一格「幾號 區別」程式直接讀，月份看前面的「X 月份」；不是月曆回傳 null', () => {

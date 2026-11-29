@@ -49,7 +49,7 @@
         <ul class="import-rules">
           <li>可以選 Excel、Word、PDF、照片，可以一次選好幾個。</li>
           <li><strong>Excel、Word 的表格會直接讀，不經過 AI</strong>（最準）：表格要有「日期」和「名稱（活動項目）」那一欄，參加的人在「姓名／人員／壇辦／道親」欄。</li>
-          <li>讀不懂的表格、PDF、照片才交給 Google 的 AI 讀，<strong>名字會交給 AI 判讀</strong>；AI 可能看錯，帶入前請一定要核對。</li>
+          <li>讀不懂的表格、PDF、照片才交給 AI 讀，<strong>名字會交給 AI 判讀</strong>；AI 可能看錯，帶入前請一定要核對。</li>
           <li>帶入前可以一場一場改；已經有的勤務只補名單，已經在名單上的人不會重複。帶入後在操作紀錄可以還原。</li>
         </ul>
         <label class="btn btn-block">📂 選檔案（可以好幾個）<input type="file" accept=".xlsx,.xls,.csv,.ods,.docx,.doc,.pdf,image/*" multiple hidden data-files></label>

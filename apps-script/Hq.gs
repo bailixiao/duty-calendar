@@ -309,6 +309,7 @@ function hqImportPrompt_(hint, part) {
     '- 不要抄人名、電話、地址等個資（例如講師、帶班、組長的名字和電話都不要寫進 description）。',
     '- 同一個活動有好幾個日期（例如每月初一、十五的班）：每個日期輸出一筆；同一個活動連續好幾天就一筆，用 start 和 end。',
     '- 看不清楚的欄位填空字串，不要猜；最多輸出 150 筆。',
+    rosterRulesForHq_(),
     hint ? '分壇補充說明：' + hint : ''
   ].filter(Boolean).join('\n');
 }

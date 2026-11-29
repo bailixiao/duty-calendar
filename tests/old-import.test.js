@@ -62,6 +62,20 @@ test('從照片或檔案新增：提示照順序找活動、本區要幾人，�
   assert.match(p, /管理者補充說明：我們負責香積/);
 });
 
+test('分壇勤務工作分配表的規則：各區新增、分壇匯入的提示都有（兩套組別、全團工作）', () => {
+  const env = createEnv(NOW);
+  const p = env.fn('aiDraftPrompt_')('');
+  assert.match(p, /志工團的「第 X 組」：1＝真、志/);
+  assert.match(p, /烹飪團的「第 X 組」.*三＝志、慧/);
+  assert.match(p, /絕對不能混用/);
+  assert.match(p, /只整理「教全區」（教全）有份的/);
+  assert.match(p, /團的工作（本區團員要知道）/);
+  const h = env.fn('hqImportPrompt_')('', '');
+  assert.ok(h.includes('["教慈", "教理"]'));
+  assert.ok(h.includes('regions 寫 ["全部"]'));
+  assert.doesNotMatch(h, /有份的/);
+});
+
 test('帶入時名字前面寫工作（2026/11/27）：表格與畫面都認得，記到同名或包含它的了愿項目，找不到的回報', () => {
   const OldParse = require('../js/old-parse.js');
   assert.deepEqual(OldParse.withRoles(['上禮:測試甲', '站班：測試乙', '測試丙', '測試丁']).map((p) => p.position + '/' + p.name),

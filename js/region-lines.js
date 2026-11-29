@@ -6,13 +6,17 @@
 //     有本區 → 只給表頭和有本區的那幾行（前 3 行、後 2 行一起，表格一格好幾行時區名和日期可能不在同一行）。
 //   - 月曆（一行有「日 一 二 三 四 五 六」或「週日」，上面有「X 月份」）：格子固定是「幾號 區別」，程式直接讀，不用 AI。
 //   - 其他（一般通知、看不出是哪幾區的）：整頁照舊給 AI。
+//   - 寫團名或組別的行（烹飪團、志工團、第三組、乾一⋯）也留給 AI：全團的工作每區都要知道，組別要 AI 照對照表換成區（2026/11/29）。
 (function (root) {
   'use strict';
 
   // 各區名稱（js/region.js、worker/src/regions.js 有一樣的清單；教全區沒有代號）
   const NAMES = ['教全區', '教真區', '教善區', '教美區', '教志區', '教孝區', '教仁區', '教勇區', '教定區', '教慧區', '教發區', '教慈區', '教捨區'];
   const shortOf = (name) => { const m = /^教(.)區$/.exec(String(name || '')); return m ? m[1] : ''; };
-  const SHORTS = NAMES.map(shortOf);
+  // 分壇勤務工作分配表上還有教力、教理（2026/11/29）：只用來算「這一頁有幾個區」
+  const SHORTS = NAMES.map(shortOf).concat(['力', '理']);
+  // 團和組別（2026/11/29，hongjiao-duty-roster）：「烹飪團」「第三組」「乾一」這種行沒有區名，但可能是本區的事（全團的工作、組別換成區），要留給 AI
+  const TEAM = /烹飪團|志工團|人才團|視聽團|培德|禮儀隊|青年團|[乾坤][一二三]|第s*[0-9一二三四五六七八九十]+s*組|^s*[0-9一二三四五六七八九十]{1,2}s*組/;
   // 本區的字也常出現在一般的詞裡（只影響「要不要跳過」：誤以為有本區只會多給 AI 一點，不會漏）
   const COMMON = {
     全: /全球|全部|全年|全體|全家|全國|全力|全程|全天|全員|全面|全新|全心|安全|完全|健全|齊全|周全|保全/g,
@@ -27,7 +31,9 @@
     慧: /智慧|慧命|聰慧/g,
     發: /發心|發放|發送|發表|發起|發現|發生|出發|開發|發展|發揮|發票|發願/g,
     慈: /慈悲|慈善|慈愛|仁慈|慈心/g,
-    捨: /捨不得|施捨|取捨|割捨/g
+    捨: /捨不得|施捨|取捨|割捨/g,
+    力: /努力|全力|能力|力量|協力|盡力|人力|體力|力行|致力|合力|動力|心力/g,
+    理: /真理|整理|處理|管理|道理|辦理|理事|理由|理念|理解|合理|助理|代理|義理/g
   };
   const strip = (s, ch) => (COMMON[ch] ? String(s).replace(COMMON[ch], '') : String(s));
 
@@ -60,7 +66,7 @@
     for (let i = 0; i < Math.min(opts.head === undefined ? 2 : opts.head, ls.length); i++) keep.add(i);
     let mine = 0;
     ls.forEach((l, i) => {
-      if (!hasRegion(l, name)) return;
+      if (!hasRegion(l, name) && !TEAM.test(l)) return;
       mine++;
       for (let k = i - (opts.before === undefined ? 3 : opts.before); k <= i + (opts.after === undefined ? 2 : opts.after); k++) if (k >= 0 && k < ls.length) keep.add(k);
     });
@@ -102,7 +108,7 @@
     return String(s || '').normalize('NFKC').replace(/\s+/g, ' ').replace(/([㐀-鿿])\s+(?=[㐀-鿿])/g, '$1').trim();
   }
 
-  const api = { NAMES, shortOf, hasRegion, regionCount, pick, calendar, tidy };
+  const api = { NAMES, TEAM, shortOf, hasRegion, regionCount, pick, calendar, tidy };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RegionLines = api;
 })(typeof window !== 'undefined' ? window : globalThis);

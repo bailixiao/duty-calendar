@@ -698,7 +698,7 @@
         <label class="form-row"><span>給 AI 的補充說明（可空白）</span><input class="input" data-hint placeholder="例：只要 115 年的；日期是民國年"></label>
       </div>
       <button type="button" class="btn btn-primary btn-block" data-read disabled>先選檔案，才能開始讀</button>
-      <p class="hint">檔案會交給 Google 的 AI 讀（和「從照片新增」一樣）。AI 可能看錯，日期、時間請一定要看過。人名、電話不會整理進來。</p>
+      <p class="hint">檔案會交給 AI 讀（和各區「從照片新增」一樣）；宏教分壇的勤務工作分配表，AI 會照區名縮寫、志工團／烹飪團組別的對照換成各區，團的工作送給全部的區。AI 可能看錯，日期、時間請一定要看過。人名、電話不會整理進來。</p>
       <div data-progress></div>
       <div data-rows></div>`;
     /** AI 寫的區名（「仁孝」「教志區」「全部」）→ 區代號；「仁孝」這種兩個字的，一個字一區 */
