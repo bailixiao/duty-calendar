@@ -3311,3 +3311,9 @@ body.has-modal .voice-fab { display: none; }
 .fill-link-url { width: 100%; font-size: .85em; margin: 6px 0; }
 .fill-link-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .fill-new { margin-top: 14px; }
+.fill-temple-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; max-height: 320px; overflow: auto; margin: 6px 0; }
+.fill-temple-list small { display: block; }
+.fill-temple-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.fill-link.is-new { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok-soft); }
+.fill-temple-list label { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; cursor: pointer; }
+.fill-temple-list input { margin-top: 4px; }

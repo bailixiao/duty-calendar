@@ -99,3 +99,17 @@ test('缺資料（和成員頁一樣）：生日、身分、學生（國小～�
   assert.deepEqual(keys({ birthYear: 2022, birthday: '03-07', identity: '道親' }), [], '幼兒園不用填學校');
   assert.deepEqual(F.missingOf({ birthYear: 1980, birthday: '', identity: '道親' }, today).map((x) => [x.key, !!x.optional]), [['birthday', true]]);
 });
+
+test('佛堂填寫連結：一次勾好幾個佛堂；已經有連結的沿用', () => {
+  const { env, call } = setup();
+  const one = call('adminFillLinkCreate', { temple: '測試甲佛堂', days: 7 }).data.token;
+  const r = call('adminFillLinkCreate', { temples: ['測試甲佛堂', '測試乙佛堂'], days: 14 });
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.equal(r.data.tokens.length, 2);
+  assert.equal(r.data.tokens[0], one, '甲佛堂沿用原本的連結');
+  assert.deepEqual(r.data.reused, ['測試甲佛堂']);
+  assert.equal(r.data.links.filter((l) => l.open).length, 2);
+  assert.deepEqual(env.post({ action: 'familyFillGet', token: r.data.tokens[1] }).data.members.map((m) => m.name), ['測試別堂']);
+  assert.equal(call('adminFillLinkCreate', { temples: ['測試甲佛堂', '沒有這個'], days: 14 }).error.code, 'VALIDATION');
+  assert.equal(call('adminFillLinkCreate', { temples: [], days: 14 }).error.code, 'VALIDATION');
+});

@@ -511,7 +511,7 @@
       body.querySelector('[data-import-members]').addEventListener('click', () => importMembers(guard, reload));
       body.querySelector('[data-same-name]').addEventListener('click', () => sameNameSignups(guard));
       body.querySelector('[data-merge-temple]').addEventListener('click', () => mergeTemple(data.members, guard, reload));
-      body.querySelector('[data-fill-links]').addEventListener('click', () => fillLinks(guard, reload)); // 佛堂填寫連結（2026/11/30 從道二代頁搬來）
+      body.querySelector('[data-fill-links]').addEventListener('click', () => fillLinks(data.members, guard, reload)); // 佛堂填寫連結（2026/11/30 從道二代頁搬來）
       body.querySelector('[data-dups]').addEventListener('click', () => findDups(data, guard, reload));
     }
     rows.addEventListener('click', (ev) => {
@@ -1156,25 +1156,39 @@
   // ---------- 🔗 佛堂填寫連結（2026/11/30，apps-script/FamilyFill.gs、js/family-fill.js） ----------
   const fillUrl = (token) => location.origin + location.pathname + '#/fill/' + token;
 
-  /** 產生、複製、關掉各佛堂的填寫連結 */
-  async function fillLinks(guard, reload) {
+  /** 產生（可以一次勾好幾個佛堂）、複製、關掉各佛堂的填寫連結；members＝成員名單，算每個佛堂還缺資料幾位 */
+  async function fillLinks(members, guard, reload) {
     const T = window.SITE.temple;
     const mod = Modal.open(`<h2 class="modal-title">🔗 請${esc(T)}幫忙填資料</h2><div data-fl><p class="panel-empty">載入中⋯</p></div>
       <div class="modal-actions"><button type="button" class="btn btn-block" data-close>返回</button></div>`);
     const box = mod.el.querySelector('[data-fl]');
     mod.el.querySelector('[data-close]').addEventListener('click', () => { mod.close(); reload(); });
-    let made = '';
+    let made = [];
+    // 每個佛堂還缺資料的人數（和成員頁「資料：有任何一項沒填」一樣，不算沒填佛堂）
+    const missCount = {};
+    (members || []).filter((m) => m.active && !m.pending && m.temple).forEach((m) => {
+      if (Family.missingOf(m).some((x) => !x.optional)) missCount[m.temple] = (missCount[m.temple] || 0) + 1;
+    });
+    let picked = null; // 勾了哪些佛堂（第一次：還缺資料、還沒有連結的）
     const draw = (data, err) => {
+      const hasOpen = new Set(data.links.filter((l) => l.open).map((l) => l.temple));
+      if (!picked) picked = new Set(data.temples.filter((t) => missCount[t] && !hasOpen.has(t)));
+      const openLinks = data.links.filter((l) => l.open);
       box.innerHTML = `
-        <p class="hint">選${esc(T)}產生一個連結，傳到那個${esc(T)}的群組。大家打開連結<strong>不用登入</strong>，只看得到那個${esc(T)}的成員，可以補父母、生日、學校、興趣、別名、備註、照片（身分沒填的可以選；不能改姓名、已經填好的身分，也不能新增、刪除成員；看不到電話）。改了什麼都記在操作紀錄。用完了可以按「關掉」。</p>
+        <p class="hint">勾${esc(T)}（可以一次勾好幾個），每個${esc(T)}產生一個連結，傳到那個${esc(T)}的群組。大家打開連結<strong>不用登入</strong>，只看得到那個${esc(T)}的成員，可以補父母、生日、學校、興趣、別名、備註、照片（身分沒填的可以選；不能改姓名、已經填好的身分，也不能新增、刪除成員；看不到電話）。改了什麼都記在操作紀錄。用完了可以按「關掉」。</p>
         <form class="fill-new" novalidate>
-          <label class="form-row"><span>${esc(T)}</span><select class="input" name="temple"><option value="">請選擇</option>${data.temples.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>
+          <fieldset class="form-block fill-temples">
+            <legend>${esc(T)}（後面是還缺資料的人數）</legend>
+            <div class="fill-temple-btns"><button type="button" class="btn btn-small" data-pick="miss">勾還缺資料的</button><button type="button" class="btn btn-small" data-pick="all">全部勾</button><button type="button" class="btn btn-small" data-pick="none">全部不勾</button></div>
+            <div class="fill-temple-list">${data.temples.map((t) => `<label class="check-row"><input type="checkbox" name="temple" value="${esc(t)}"${picked.has(t) ? ' checked' : ''}> <span>${esc(t)}<small class="muted">${missCount[t] ? `缺 ${missCount[t]} 位` : '都齊了'}${hasOpen.has(t) ? '・已有連結' : ''}</small></span></label>`).join('')}</div>
+            <p class="hint">已經有連結的${esc(T)}不會重複產生，沿用原本的。</p>
+          </fieldset>
           <label class="form-row"><span>可以用幾天</span><select class="input" name="days">${data.days.map((n) => `<option value="${n}"${n === 14 ? ' selected' : ''}>${n} 天</option>`).join('')}</select></label>
           ${err ? `<p class="form-error">${esc(err)}</p>` : ''}
-          <button type="submit" class="btn btn-primary btn-block">產生連結</button>
+          <button type="submit" class="btn btn-primary btn-block">產生連結（${picked.size} 個${esc(T)}）</button>
         </form>
-        ${data.links.length ? `<h3>已經產生的連結</h3><ul class="fill-links">${data.links.map((l) => `
-          <li class="fill-link${l.open ? '' : ' is-off'}${l.token === made ? ' is-new' : ''}">
+        ${data.links.length ? `<h3>已經產生的連結</h3>${openLinks.length > 1 ? `<button type="button" class="btn btn-block" data-copy-all>📋 複製全部還能用的連結（${openLinks.length} 個）</button>` : ''}<ul class="fill-links">${data.links.map((l) => `
+          <li class="fill-link${l.open ? '' : ' is-off'}${made.indexOf(l.token) !== -1 ? ' is-new' : ''}">
             <strong>${esc(l.temple)}</strong>
             <span class="muted">${l.open ? `到 ${esc(Fmt.rocDate(l.until))}` : l.closed ? '已關掉' : '已過期'}・填了 ${l.saves} 次${l.by ? '・' + esc(l.by) + ' 產生' : ''}</span>
             ${l.open ? `<input class="input fill-link-url" readonly value="${esc(fillUrl(l.token))}" aria-label="連結">
@@ -1184,15 +1198,30 @@
               <button type="button" class="btn btn-small btn-quiet-danger" data-off="${esc(l.token)}" data-temple="${esc(l.temple)}">關掉</button>
             </span>` : ''}
           </li>`).join('')}</ul>` : ''}`;
-      const msg = (t) => `請幫忙補${t}成員的資料（父母、生日、學校、照片），點連結就能填，不用登入，感恩 🙏`;
+      const msg = (t) => `請幫忙補${t}成員缺的資料（生日、身分、學校，也可以補父母、照片），點連結就能填，不用登入，感恩 🙏`;
+      const form = box.querySelector('form');
+      const sync = () => { picked = new Set([...form.querySelectorAll('[name=temple]:checked')].map((c) => c.value)); form.querySelector('[type=submit]').textContent = `產生連結（${picked.size} 個${T}）`; };
+      form.querySelectorAll('[name=temple]').forEach((c) => c.addEventListener('change', sync));
+      form.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+        form.querySelectorAll('[name=temple]').forEach((c) => { c.checked = b.dataset.pick === 'all' || (b.dataset.pick === 'miss' && !!missCount[c.value]); });
+        sync();
+      }));
+      const copyAll = box.querySelector('[data-copy-all]');
+      if (copyAll) copyAll.addEventListener('click', async () => {
+        const text = `請幫忙補各${T}成員缺的資料（生日、身分、學校，也可以補父母、照片），點自己${T}的連結就能填，不用登入，感恩 🙏\n`
+          + openLinks.map((l) => `\n${l.temple}：\n${fillUrl(l.token)}`).join('\n');
+        try { await navigator.clipboard.writeText(text); copyAll.textContent = '✅ 已複製全部連結'; } catch (e) { alert(text); }
+      });
       box.querySelector('form').addEventListener('submit', async (ev) => {
         ev.preventDefault();
         const f = ev.currentTarget;
-        if (!f.elements.temple.value) { draw(data, '請選' + T); return; }
+        sync();
+        if (!picked.size) { draw(data, '請勾' + T); return; }
         Busy.show('產生中⋯');
         try {
-          const res = await Api.admin('adminFillLinkCreate', { temple: f.elements.temple.value, days: Number(f.elements.days.value) });
-          made = res.token;
+          const res = await Api.admin('adminFillLinkCreate', { temples: [...picked], days: Number(f.elements.days.value) });
+          made = res.tokens || [res.token];
+          picked = new Set();
           Busy.hide();
           draw(res);
         } catch (e) {

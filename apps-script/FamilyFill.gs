@@ -32,26 +32,49 @@ function familyFillJson_(token, l) {
   return { token: token, temple: l.temple, until: l.until, at: l.at, by: l.by || '', saves: l.saves || 0, open: !l.closed && l.until >= today, closed: !!l.closed };
 }
 
-/** 後台：所有連結（新的在前面） */
+/** 後台：所有連結（還能用的在前面，照佛堂清單排） */
 function adminFillLinks_() {
   var o = familyFillLinks_();
-  return { links: Object.keys(o).map(function (k) { return familyFillJson_(k, o[k]); }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }), temples: templeList_(), days: FAMILY_FILL_DAYS };
+  var temples = templeList_();
+  var pos = function (t) { var i = temples.indexOf(t); return i === -1 ? 9999 : i; };
+  // 還能用的在前面，再照佛堂清單的順序；同一個佛堂新的在前面
+  var links = Object.keys(o).map(function (k) { return familyFillJson_(k, o[k]); }).sort(function (a, b) {
+    return (b.open ? 1 : 0) - (a.open ? 1 : 0) || pos(a.temple) - pos(b.temple) || (a.at < b.at ? 1 : a.at > b.at ? -1 : 0);
+  });
+  return { links: links, temples: temples, days: FAMILY_FILL_DAYS };
 }
 
-/** 後台：body = { temple, days } 產生一個連結 */
+/**
+ * 後台：產生連結。body = { temples: [佛堂, ...]（一次好幾個，2026/11/30）或 temple, days }
+ *   - 一個佛堂一個連結；那個佛堂已經有還能用的連結就沿用（不重複產生），回 reused 列出是哪幾個。
+ *   - 回傳 adminFillLinks_() 再加 tokens（這次的連結代碼，含沿用的）、token（第一個）、reused。
+ */
 function adminFillLinkCreate_(body) {
-  var temple = cleanText_(body.temple);
-  if (!temple || templeList_().indexOf(temple) === -1) throw new ApiError_('VALIDATION', '請選' + SITE.temple);
+  var list = templeList_();
+  var temples = (Array.isArray(body.temples) ? body.temples : [body.temple]).map(cleanText_).filter(function (t, i, arr) { return t && arr.indexOf(t) === i; });
+  if (!temples.length) throw new ApiError_('VALIDATION', '請選' + SITE.temple);
+  var bad = temples.filter(function (t) { return list.indexOf(t) === -1; });
+  if (bad.length) throw new ApiError_('VALIDATION', SITE.temple + '清單沒有：' + bad.join('、'));
   var days = Number(body.days) || 14;
   if (FAMILY_FILL_DAYS.indexOf(days) === -1) throw new ApiError_('VALIDATION', '期限只能選 ' + FAMILY_FILL_DAYS.join('、') + ' 天');
   return withSignupLock_(function () {
     var o = familyFillLinks_();
-    var token = Utilities.getUuid().replace(/-/g, '');
-    o[token] = { temple: temple, until: addDaysStr_(todayString_(), days - 1), at: nowString_(), by: (ADMIN_SESSION_ && ADMIN_SESSION_.account) || '', saves: 0 };
+    var today = todayString_();
+    var tokens = [], reused = [], made = [];
+    temples.forEach(function (temple) {
+      var open = Object.keys(o).filter(function (k) { return o[k].temple === temple && !o[k].closed && o[k].until >= today; })[0];
+      if (open) { tokens.push(open); reused.push(temple); return; }
+      var token = Utilities.getUuid().replace(/-/g, '');
+      o[token] = { temple: temple, until: addDaysStr_(today, days - 1), at: nowString_(), by: (ADMIN_SESSION_ && ADMIN_SESSION_.account) || '', saves: 0 };
+      tokens.push(token);
+      made.push(temple);
+    });
     saveFamilyFillLinks_(o);
-    writeDutyLog_('成員', FAMILY_FILL_VIA + '｜產生 ' + temple + '（' + days + ' 天）');
+    if (made.length) writeDutyLog_('成員', FAMILY_FILL_VIA + '｜產生 ' + made.join('、') + '（' + days + ' 天）');
     var res = adminFillLinks_();
-    res.token = token;
+    res.tokens = tokens;
+    res.token = tokens[0];
+    res.reused = reused;
     return res;
   });
 }
