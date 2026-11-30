@@ -390,7 +390,7 @@
     const famTags = (m) => { const f = fam.get(m); const st = Family.schoolStage(m.birthYear, data.today); return (f && f.label ? `<span class="tag tag-gen">${esc(f.label)}</span>` : '') + (st ? `<span class="tag tag-stage">${esc(st.label)}</span>` : ''); };
     const card = (m) => `
           <li><button type="button" class="person-card${m.active ? '' : ' is-inactive'}" data-row="${m.row}">
-            <span class="person-card-name">${esc(m.name)}${m.aliases && m.aliases.length ? `<small class="person-alias">（${esc(m.aliases.join('、'))}）</small>` : ''}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}
+            <span class="person-card-name">${window.MemberPhotos ? MemberPhotos.avatar(m) : ''}${esc(m.name)}${m.aliases && m.aliases.length ? `<small class="person-alias">（${esc(m.aliases.join('、'))}）</small>` : ''}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}
               ${m.identity ? `<span class="tag">${esc(m.identity)}</span>` : '<span class="tag tag-warn">未填身分</span>'}
               ${m.active ? '' : '<span class="tag">已停用</span>'}${m.pending ? '<span class="tag tag-warn">待確認</span>' : ''}${m.identity === '道親' && m.vegetarian ? '<span class="tag">🥬 清口</span>' : ''}${m.age !== '' && m.age !== undefined ? `<span class="tag">${m.age} 歲</span>` : ''}${m.birthday ? `<span class="tag">🎂 ${Number(m.birthday.slice(0, 2))}/${Number(m.birthday.slice(3))}</span>` : ''}${famTags(m)}${memberState.missing ? missingTags(m).filter(([k]) => k !== 'identity').map(([, label]) => `<span class="tag tag-warn">${label.replace('沒填', '未填')}</span>`).join('') : ''}</span>
             <span class="person-card-meta">${esc(GROUP_TYPES.filter((t) => m.groups[t]).map((t) => `${t.replace('組', '')}：${m.groups[t]}`).join('・') || '未分組')}${m.note ? '・' + esc(m.note) : ''}</span>
@@ -520,6 +520,7 @@
     const canDelete = m && !m.active; // 已停用的才能刪除
     const { m: modal } = formModal(`
       <h2 class="modal-title">${m ? '編輯成員' : '新增成員'}</h2>
+      ${m ? '<div data-photos></div>' : ''}
       <label class="form-row"><span>姓名（請用真名）</span><input class="input" name="name" value="${esc(v.name)}" required></label>
       <label class="form-row"><span>別名（小名、其他寫法，用「、」分開；第一個會當名單上的小名；報名打別名會記成這位）</span><input class="input" name="aliases" value="${esc((v.aliases || []).join('、'))}" placeholder="例：小明、阿明"></label>
       <label class="form-row"><span>${esc(window.SITE.temple)}（同名同姓時用來分；不知道可以空著）</span><select class="input" name="temple"><option value="">（不知道／空白）</option>${templeOptions.concat(v.temple && templeOptions.indexOf(v.temple) === -1 ? [v.temple] : []).map((t) => `<option${t === v.temple ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
@@ -555,6 +556,8 @@
     }, guard, (m ? '<button type="button" class="btn btn-block" data-merge-member>👥 這個人和另一位是同一人</button>' : '') + (canDelete ? '<button type="button" class="btn btn-block btn-quiet-danger" data-delete-member>刪除這位成員</button>'
       : (m ? '<p class="hint">要刪除成員，請先取消勾選「啟用中」存檔（停用），再回來刪除。</p>' : '')));
 
+    // 成員照片（2026/11/30）：一傳就存好；背後的清單跟著更新大頭照
+    if (m) MemberPhotos.mount(modal.el.querySelector('[data-photos]'), m, { guard, onChange: () => { AdminPage.clearMemo(); reload(); } });
     modal.el.querySelectorAll('input[name=identity]').forEach((r) => r.addEventListener('change', () => { modal.el.querySelector('[data-veg-row]').hidden = r.value !== '道親' || !r.checked; }));
     // 家人：父母連動成員名單；學齡、第幾代、子女自動算
     const ef = modal.el.querySelector('form');
@@ -1169,6 +1172,7 @@
     const { m: modal } = formModal(`
       <h2 class="modal-title">👨‍👩‍👧 ${esc(m.name)}</h2>
       <p class="modal-note">${esc([m.temple, m.identity].filter(Boolean).join('・'))}</p>
+      <div data-photos></div>
       <label class="form-row"><span>父母（成員名單上的爸爸、媽媽，用「、」分開）</span><input class="input" name="parents" value="${esc((m.parents || []).join('、'))}" placeholder="打一兩個字會出現名單"></label>
       ${birthField(m)}
       <p class="family-auto" data-family-auto></p>
@@ -1182,6 +1186,9 @@
       if (opts.onSaved) opts.onSaved(res && res.members);
     }, opts.guard, '');
     const f = modal.el.querySelector('form');
+    // 成員照片（2026/11/30）：m 是教育統計、道二代傳來的，要有 row、photos（用成員名單裡的那一位）
+    const full = memberList.find((x) => x.row === m.row && x.name === m.name) || m;
+    MemberPhotos.mount(modal.el.querySelector('[data-photos]'), full, { guard: opts.guard, onChange: (members) => { if (members) memberList = members; if (opts.onSaved) opts.onSaved(members); } });
     MemberSuggest.attach(f.elements.parents, { multi: true });
     const paint = () => { modal.el.querySelector('[data-family-auto]').innerHTML = familyAutoText(m, ageFromBirth(f.elements.birth.value), f.elements.parents.value, null); paintBirth(f); };
     ['birth', 'parents'].forEach((n) => f.elements[n].addEventListener('input', paint));

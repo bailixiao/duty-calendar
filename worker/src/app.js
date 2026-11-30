@@ -176,6 +176,37 @@ export function createApp(store, opts) {
     return res.album;
   };
 
+  // ---------- 成員照片（2026/11/30，apps-script/MemberPhoto.gs）：只在後台看得到；大圖＋縮圖兩個檔案 ----------
+  special.adminMemberPhotoUpload = (body) => {
+    gs.memberPhotoAuth_(body);
+    if (String(body.mime || 'image/jpeg') !== 'image/jpeg') throw new gs.ApiError_('BAD_REQUEST', '只能上傳照片');
+    const take = (b64, max, label) => {
+      const bytes = Uint8Array.from(Buffer.from(String(b64 || ''), 'base64'));
+      if (!bytes.length) throw new gs.ApiError_('BAD_REQUEST', label + '是空的');
+      if (bytes.length > max) throw new gs.ApiError_('BAD_REQUEST', label + '太大了，請再試一次');
+      return bytes;
+    };
+    const big = take(body.data, 2 * 1024 * 1024, '照片');
+    const small = take(body.thumb, 300 * 1024, '縮圖');
+    const id = 'F-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+    const tid = 'F-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+    store.putFile(id, 'image/jpeg', 'member', big);
+    store.putFile(tid, 'image/jpeg', 'member-thumb', small);
+    try {
+      return gs.adminMemberPhotoAdd_({ row: body.row, original: body.original, file: id, thumb: tid });
+    } catch (e) { store.deleteFile(id); store.deleteFile(tid); throw e; } // 滿了、找不到成員：檔案也不要留
+  };
+  special.adminMemberPhotoDelete = (body) => {
+    gs.memberPhotoAuth_(body);
+    const res = gs.adminMemberPhotoDelete_(body);
+    res.files.forEach((f) => store.deleteFile(f));
+    return { members: res.members };
+  };
+  special.adminMemberPhotoCover = (body) => {
+    gs.memberPhotoAuth_(body);
+    return gs.adminMemberPhotoCover_(body);
+  };
+
   // ---------- 分區 ②：開通連結、區設定 ----------
   let curRegion = 'main'; // 這次請求是哪一區（handle 開頭設定）
   const SETUP_DAYS = 7;

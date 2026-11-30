@@ -246,3 +246,41 @@ test('🎤 語音助理：AI 只提案；家人們只能 answer／open／signup�
     assert.equal((await post({ action: 'voiceAsk', text: '問' }, '198.51.100.60')).ok, true, '別的網路照常');
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('成員照片（2026/11/30）：上傳、設大頭照、刪除（檔案也刪）；最多 6 張；勤務、唯讀帳號不能改；家人們拿不到', async () => {
+  const { store, call } = await setup();
+  const token = (await call('POST', { action: 'adminLogin', password: 'test-pass' })).data.token;
+  const saved = await call('POST', { action: 'adminSaveMember', token, member: { name: '測試照片甲', identity: '道親' } });
+  assert.equal(saved.ok, true, JSON.stringify(saved.error));
+  let m = (await call('POST', { action: 'adminMembers', token })).data.members.find((x) => x.name === '測試照片甲');
+  assert.deepEqual(m.photos, []);
+  const jpg = Buffer.from('fake-jpeg').toString('base64');
+  const up = (extra) => call('POST', Object.assign({ action: 'adminMemberPhotoUpload', token, row: m.row, original: m.name, mime: 'image/jpeg', data: jpg, thumb: jpg }, extra));
+  const a = await up();
+  assert.equal(a.ok, true, JSON.stringify(a.error));
+  const b = await up();
+  m = b.data.members.find((x) => x.name === '測試照片甲');
+  assert.equal(m.photos.length, 2);
+  assert.ok(store.getFile(m.photos[0].file) && store.getFile(m.photos[0].thumb), '大圖、縮圖都存了');
+  const [p1, p2] = m.photos;
+  // 設成大頭照＝移到第一張
+  const cv = await call('POST', { action: 'adminMemberPhotoCover', token, row: m.row, original: m.name, file: p2.file });
+  assert.deepEqual(cv.data.members.find((x) => x.name === '測試照片甲').photos.map((p) => p.file), [p2.file, p1.file]);
+  // 刪除：成員那一筆拿掉，檔案也刪
+  const del = await call('POST', { action: 'adminMemberPhotoDelete', token, row: m.row, original: m.name, file: p1.file });
+  assert.deepEqual(del.data.members.find((x) => x.name === '測試照片甲').photos.map((p) => p.file), [p2.file]);
+  assert.equal(store.getFile(p1.file), null);
+  assert.equal(store.getFile(p1.thumb), null);
+  // 最多 6 張：第 7 張擋下，檔案也不留
+  for (let i = 0; i < 5; i++) assert.equal((await up()).ok, true);
+  const over = await up();
+  assert.equal(over.error.code, 'VALIDATION');
+  // 勤務帳號不能改；沒登入不能上傳
+  await call('POST', { action: 'adminSaveAccount', token, account: { account: '勤務組', name: '勤務負責人', role: '勤務', password: 'abc12345' } });
+  const t2 = (await call('POST', { action: 'adminLogin', account: '勤務組', password: 'abc12345' })).data.token;
+  assert.equal((await call('POST', { action: 'adminMemberPhotoCover', token: t2, row: m.row, original: m.name, file: p2.file })).error.code, 'FORBIDDEN');
+  assert.equal((await call('POST', { action: 'adminMemberPhotoUpload', row: m.row, original: m.name, data: jpg, thumb: jpg })).error.code, 'UNAUTHORIZED');
+  // 家人們的名字提示不會有照片
+  const sug = await call('GET', { action: 'searchMembers', q: '測試照片甲' });
+  assert.ok(!JSON.stringify(sug).includes(p2.file));
+});

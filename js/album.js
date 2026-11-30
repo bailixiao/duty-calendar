@@ -222,5 +222,5 @@
     load();
   }
 
-  window.Album = { mount };
+  window.Album = { mount, shrink }; // shrink：成員照片（js/member-photos.js）也用
 })();

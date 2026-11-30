@@ -372,7 +372,8 @@ function memberToJson_(m) {
   var by = Number(m['出生年']) || 0;
   return { row: m._row, name: m['姓名'], identity: m['身分'], groups: groups, note: m['備註'], active: m['啟用中'] !== '否', pending: m['待確認'] === '是',
     vegetarian: m['清口'] === '是', birthYear: by || '', age: by ? Number(todayString_().slice(0, 4)) - by : '', temple: m['佛堂'] || '', aliases: splitAliases_(m['別名']), overseas: m['國外'] || '', careNote: m['成全紀錄'] || '',
-    parents: splitAliases_(m['父母']), school: m['學校'] || '', interest: m['興趣'] || '', birthday: m['生日'] || '' };
+    parents: splitAliases_(m['父母']), school: m['學校'] || '', interest: m['興趣'] || '', birthday: m['生日'] || '',
+    photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }) }; // 照片只在後台（2026/11/30）
 }
 
 /** 以列號找資料並核對原本的值（姓名或組名），不符代表資料已被移動或修改 */
@@ -759,6 +760,7 @@ function adminMergeMembers_(body) {
     if (keepName !== dropName) renameParentRefs_(fresh, dropName, keepName);
     if (dd['備註'] && String(kk['備註'] || '').indexOf(dd['備註']) === -1) ch['備註'] = [kk['備註'], dd['備註']].filter(Boolean).join('；');
     if (dd['待確認'] !== '是' && kk['待確認'] === '是') ch['待確認'] = '';
+    if (memberPhotos_(dd).length) ch['照片'] = JSON.stringify(memberPhotos_(kk).concat(memberPhotos_(dd))); // 另一位的照片接在後面（2026/11/30）
     updateRow_(SHEETS.MEMBERS, kk, ch);
     deleteRows_(SHEETS.MEMBERS, [dd._row]);
     writeDutyLog_('成員', '合併成同一人｜「' + dropName + '」併入「' + keepName + '」（變成別名；報名紀錄改名 ' + res.changed + ' 筆' + (res.dropped ? '，同一場重複 ' + res.dropped + ' 筆改為已取消' : '') + '）');
