@@ -381,6 +381,7 @@
         </select>
         <input class="input" type="search" data-q placeholder="搜尋姓名、${esc(window.SITE.temple)}或組別" value="${esc(memberState.q)}">
       </div>
+      <div class="name-mode" role="group" aria-label="名字顯示真名或小名"><span>名字顯示</span>${[['real', '真名'], ['nick', '小名']].map(([k, t]) => `<button type="button" class="name-mode-btn${Fmt.nameMode() === k ? ' is-on' : ''}" data-name-mode="${k}" aria-pressed="${Fmt.nameMode() === k}">${t}</button>`).join('')}</div>
       <div class="seg identity-filter" data-identity-filter></div>
       <div data-rows></div>
       <p class="hint">停用的成員不會出現在報名的名字提示裡；過去的報名紀錄不受影響。改名也不會改到過去的報名紀錄。</p>`;
@@ -388,9 +389,15 @@
     const rows = body.querySelector('[data-rows]');
     const fam = Family.generations(data.members);
     const famTags = (m) => { const f = fam.get(m); const st = Family.schoolStage(m.birthYear, data.today); return (f && f.label ? `<span class="tag tag-gen">${esc(f.label)}</span>` : '') + (st ? `<span class="tag tag-stage">${esc(st.label)}</span>` : ''); };
+    // 名字顯示真名或小名（2026/11/30）：和報名名單同一個選擇（Fmt.nameMode，記在這台）；小名＝第一個別名
+    const cardName = (m) => {
+      const al = m.aliases || [];
+      if (Fmt.nameMode() === 'nick' && al.length) return `${esc(al[0])}<small class="person-alias">（${esc([m.name].concat(al.slice(1)).join('、'))}）</small>`;
+      return esc(m.name) + (al.length ? `<small class="person-alias">（${esc(al.join('、'))}）</small>` : '');
+    };
     const card = (m) => `
           <li><button type="button" class="person-card${m.active ? '' : ' is-inactive'}" data-row="${m.row}">
-            <span class="person-card-name">${window.MemberPhotos ? MemberPhotos.avatar(m) : ''}${esc(m.name)}${m.aliases && m.aliases.length ? `<small class="person-alias">（${esc(m.aliases.join('、'))}）</small>` : ''}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}
+            <span class="person-card-name">${window.MemberPhotos ? MemberPhotos.avatar(m) : ''}${cardName(m)}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}
               ${m.identity ? `<span class="tag">${esc(m.identity)}</span>` : '<span class="tag tag-warn">未填身分</span>'}
               ${m.active ? '' : '<span class="tag">已停用</span>'}${m.pending ? '<span class="tag tag-warn">待確認</span>' : ''}${m.identity === '道親' && m.vegetarian ? '<span class="tag">🥬 清口</span>' : ''}${m.age !== '' && m.age !== undefined ? `<span class="tag">${m.age} 歲</span>` : ''}${m.birthday ? `<span class="tag">🎂 ${Number(m.birthday.slice(0, 2))}/${Number(m.birthday.slice(3))}</span>` : ''}${famTags(m)}${memberState.missing ? missingTags(m).filter(([k]) => k !== 'identity').map(([, label]) => `<span class="tag tag-warn">${label.replace('沒填', '未填')}</span>`).join('') : ''}</span>
             <span class="person-card-meta">${esc(GROUP_TYPES.filter((t) => m.groups[t]).map((t) => `${t.replace('組', '')}：${m.groups[t]}`).join('・') || '未分組')}${m.note ? '・' + esc(m.note) : ''}</span>
@@ -404,7 +411,8 @@
         if (memberState.missing === 'any' ? !missingOf(m).length : (memberState.missing && !MISSING.find(([k]) => k === memberState.missing)[2](m))) return false;
         return !q || m.name.indexOf(q) !== -1 || (m.aliases || []).some((a) => a.indexOf(q) !== -1) || (m.temple || '').indexOf(q) !== -1 || GROUP_TYPES.some((t) => (m.groups[t] || '').indexOf(q) !== -1);
       });
-      base.sort((a, b) => Fmt.byStroke(a.name, b.name)); // 姓的筆劃少到多
+      const shown = (m) => (Fmt.nameMode() === 'nick' && (m.aliases || [])[0]) || m.name;
+      base.sort((a, b) => Fmt.byStroke(shown(a), shown(b))); // 照顯示的名字（真名或小名），筆劃少到多
       // 身分分類：按鈕附人數；選「全部」時分段列出
       const of = (id) => base.filter((m) => (m.identity || '') === id);
       const seg = body.querySelector('[data-identity-filter]');
@@ -498,6 +506,11 @@
     body.querySelector('[data-filter]').addEventListener('change', (ev) => { memberState.filter = ev.target.value; renderMembers(body, guard, data, false, reload); });
     body.querySelector('[data-missing]').addEventListener('change', (ev) => { memberState.missing = ev.target.value; draw(); });
     body.querySelector('[data-q]').addEventListener('input', (ev) => { memberState.q = ev.target.value; draw(); });
+    body.querySelectorAll('[data-name-mode]').forEach((b) => b.addEventListener('click', () => {
+      Fmt.setNameMode(b.dataset.nameMode);
+      body.querySelectorAll('[data-name-mode]').forEach((x) => { const on = x === b; x.classList.toggle('is-on', on); x.setAttribute('aria-pressed', String(on)); });
+      draw();
+    }));
     if (canEditPeople()) {
       body.querySelector('[data-add]').addEventListener('click', () => editMember(null, data.groups, guard, reload));
       body.querySelector('[data-from-signups]').addEventListener('click', () => fromSignups(guard, reload));
