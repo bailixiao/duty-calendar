@@ -74,6 +74,12 @@ function adminSaveMember_(body) {
       if (clash) throw new ApiError_('VALIDATION', '成員資料有錯，沒有存檔', [{ message: clash }]);
       values['別名'] = aliases.join('、');
     }
+    // 大家看到別名（2026/11/30）：名單、成員清單、感謝排行榜都顯示第一個別名；要有別名才能勾
+    if (input.showAlias !== undefined) {
+      var hasAlias = values['別名'] !== undefined ? !!values['別名'] : !!(row && row['別名']);
+      if (input.showAlias && !hasAlias) throw new ApiError_('VALIDATION', '成員資料有錯，沒有存檔', [{ message: '要先填別名，才能讓大家看到別名' }]);
+      values['顯示別名'] = input.showAlias ? '是' : '';
+    }
     MEMBER_GROUP_COLUMNS.forEach(function (type) { values[type] = groups[type]; });
     Object.assign(values, familyValues_(input, name));
     if (values['佛堂'] && (!row || cleanText_(row['佛堂']) !== values['佛堂'])) {
@@ -373,7 +379,8 @@ function memberToJson_(m) {
   return { row: m._row, name: m['姓名'], identity: m['身分'], groups: groups, note: m['備註'], active: m['啟用中'] !== '否', pending: m['待確認'] === '是',
     vegetarian: m['清口'] === '是', birthYear: by || '', age: by ? Number(todayString_().slice(0, 4)) - by : '', temple: m['佛堂'] || '', aliases: splitAliases_(m['別名']), overseas: m['國外'] || '', careNote: m['成全紀錄'] || '',
     parents: splitAliases_(m['父母']), school: m['學校'] || '', interest: m['興趣'] || '', birthday: m['生日'] || '',
-    photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }) }; // 照片只在後台（2026/11/30）
+    photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }),
+    showAlias: m['顯示別名'] === '是' }; // 照片只在後台（2026/11/30）
 }
 
 /** 以列號找資料並核對原本的值（姓名或組名），不符代表資料已被移動或修改 */

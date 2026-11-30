@@ -291,10 +291,11 @@ function thanksBoard_() {
     var dn = duties[s['勤務ID']]['名稱'];
     p.duties[dn] = (p.duties[dn] || 0) + 1;
   });
+  var nicks = memberNickMap_(); // 勾了「大家看到別名」的顯示小名（2026/11/30）
   var list = Object.keys(people).map(function (key) {
     var p = people[key];
     var top = Object.keys(p.duties).sort(function (a, b) { return p.duties[b] - p.duties[a] || a.localeCompare(b); });
-    return { name: p.name, times: Object.keys(p.times).length, days: Object.keys(p.dates).length, duties: top.slice(0, 3) };
+    return { name: publicName_(nicks, p.name, ''), times: Object.keys(p.times).length, days: Object.keys(p.dates).length, duties: top.slice(0, 3) };
   });
   list.sort(function (a, b) { return b.times - a.times || b.days - a.days || a.name.localeCompare(b.name); });
   var total = list.reduce(function (n, p) { return n + p.times; }, 0);

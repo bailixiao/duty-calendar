@@ -464,7 +464,7 @@
     const leaderLine = d.leaderTitle && d.signups ? `<p class="leader-line">★ ${esc(d.leaderTitle)}：${leaderNow.length ? `<strong>${esc([...new Set(leaderNow)].join('、'))}</strong>` : `<span class="muted">還沒有${date > d.today ? '，報名時可以勾選' : ''}</span>`}</p>` : '';
     // 名字顯示小名或真名（2026/11/30）：有人有小名才出現切換；勾了「名單用真名」的活動一律真名
     const someone = (d.signups || []).length > 0;
-    const hasNick = !d.realName && (d.signups || []).some((s) => s.nick && s.nick !== s.name);
+    const hasNick = !d.realName && (d.signups || []).some((s) => s.nick && s.nick !== s.name && !s.showNick);
     const mode = Fmt.nameMode();
     const nameBar = d.realName && someone ? '<p class="name-real-note">🪪 這個活動名單用真名（報保險）</p>'
       : hasNick ? `<div class="name-mode" role="group" aria-label="名單顯示真名或小名"><span>名字顯示</span>${[['real', '真名'], ['nick', '小名']].map(([k, t]) => `<button type="button" class="name-mode-btn${mode === k ? ' is-on' : ''}" data-name-mode="${k}" aria-pressed="${mode === k}">${t}</button>`).join('')}</div>` : '';

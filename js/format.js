@@ -278,7 +278,8 @@
   /** 名單上要顯示的名字：s＝報名（name 真名、nick 小名），duty.realName＝這個活動一律用真名 */
   function who(s, duty) {
     if (!s) return '';
-    return s.nick && !(duty && duty.realName) && nameMode() === 'nick' ? s.nick : s.name;
+    if (!s.nick || (duty && duty.realName)) return s.name;
+    return s.showNick || nameMode() === 'nick' ? s.nick : s.name; // showNick：成員勾了「大家看到別名」
   }
 
   window.Fmt = {

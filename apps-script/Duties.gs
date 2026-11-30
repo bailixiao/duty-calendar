@@ -89,6 +89,7 @@ function dutyDetail_(duty, positions, signups) {
       positionId: s['了愿項目ID'],
       name: s['姓名'],
       nick: nickOf_(nicks, s['姓名'], s['佛堂']), // 小名＝第一個別名（名單可以切換顯示，2026/11/30）
+      showNick: !!(nickHit_(nicks, s['姓名'], s['佛堂']) || {}).show, // 成員勾了「大家看到別名」：一律顯示小名（勤務勾了名單用真名除外）
       temple: s['佛堂'] || '',
       accompany: s['陪同'] === '是',
       leader: s['組長'] === '是', // 職司表的組長 ★
@@ -118,19 +119,30 @@ function memberNickMap_() {
     var nick = splitAliases_(m['別名'])[0];
     if (!nick) return;
     var n = normalizeName_(m['姓名']);
-    (out[n] = out[n] || []).push({ temple: m['佛堂'] || '', nick: nick });
+    (out[n] = out[n] || []).push({ temple: m['佛堂'] || '', nick: nick, show: m['顯示別名'] === '是' });
   });
   NICK_MAP_ = out;
   return out;
 }
 
-/** 這個人的小名：同名好幾位時看佛堂；對不到或沒有小名回空白 */
-function nickOf_(map, name, temple) {
+/** 這個人在對照裡的那一筆：同名好幾位時看佛堂 */
+function nickHit_(map, name, temple) {
   var list = map[normalizeName_(name)];
-  if (!list) return '';
-  if (list.length === 1) return list[0].nick;
-  var hit = list.filter(function (x) { return x.temple === (temple || ''); })[0];
+  if (!list) return null;
+  if (list.length === 1) return list[0];
+  return list.filter(function (x) { return x.temple === (temple || ''); })[0] || null;
+}
+
+/** 這個人的小名：對不到或沒有小名回空白 */
+function nickOf_(map, name, temple) {
+  var hit = nickHit_(map, name, temple);
   return hit ? hit.nick : '';
+}
+
+/** 成員勾了「大家看到別名」：公開的地方（名單、感謝排行榜）都顯示小名（2026/11/30） */
+function publicName_(map, name, temple) {
+  var hit = nickHit_(map, name, temple);
+  return hit && hit.show ? hit.nick : name;
 }
 
 /** 合併顯示：同一天名稱含「合併顯示」文字的項目（例：初一十五班 → 當天的拜香輪值），報名頁放在上面一起看 */

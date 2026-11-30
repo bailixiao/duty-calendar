@@ -392,7 +392,7 @@
     // 名字顯示真名或小名（2026/11/30）：和報名名單同一個選擇（Fmt.nameMode，記在這台）；小名＝第一個別名
     const cardName = (m) => {
       const al = m.aliases || [];
-      if (Fmt.nameMode() === 'nick' && al.length) return `${esc(al[0])}<small class="person-alias">（${esc([m.name].concat(al.slice(1)).join('、'))}）</small>`;
+      if ((m.showAlias || Fmt.nameMode() === 'nick') && al.length) return `${esc(al[0])}<small class="person-alias">（${esc([m.name].concat(al.slice(1)).join('、'))}）</small>`;
       return esc(m.name) + (al.length ? `<small class="person-alias">（${esc(al.join('、'))}）</small>` : '');
     };
     const card = (m) => `
@@ -411,7 +411,7 @@
         if (memberState.missing === 'any' ? !missingOf(m).length : (memberState.missing && !MISSING.find(([k]) => k === memberState.missing)[2](m))) return false;
         return !q || m.name.indexOf(q) !== -1 || (m.aliases || []).some((a) => a.indexOf(q) !== -1) || (m.temple || '').indexOf(q) !== -1 || GROUP_TYPES.some((t) => (m.groups[t] || '').indexOf(q) !== -1);
       });
-      const shown = (m) => (Fmt.nameMode() === 'nick' && (m.aliases || [])[0]) || m.name;
+      const shown = (m) => ((m.showAlias || Fmt.nameMode() === 'nick') && (m.aliases || [])[0]) || m.name;
       base.sort((a, b) => Fmt.byStroke(shown(a), shown(b))); // 照顯示的名字（真名或小名），筆劃少到多
       // 身分分類：按鈕附人數；選「全部」時分段列出
       const of = (id) => base.filter((m) => (m.identity || '') === id);
@@ -536,6 +536,7 @@
       ${m ? '<div data-photos></div>' : ''}
       <label class="form-row"><span>姓名（請用真名）</span><input class="input" name="name" value="${esc(v.name)}" required></label>
       <label class="form-row"><span>別名（小名、其他寫法，用「、」分開；第一個會當名單上的小名；報名打別名會記成這位）</span><input class="input" name="aliases" value="${esc((v.aliases || []).join('、'))}" placeholder="例：小明、阿明"></label>
+      <label class="check"><input type="checkbox" name="showAlias"${v.showAlias ? ' checked' : ''}> 大家看到的名字用別名（第一個）：行事曆名單、成員清單、感謝排行榜都顯示別名；姓名欄還是存身分證的名字（報保險、匯出用）</label>
       <label class="form-row"><span>${esc(window.SITE.temple)}（同名同姓時用來分；不知道可以空著）</span><select class="input" name="temple"><option value="">（不知道／空白）</option>${templeOptions.concat(v.temple && templeOptions.indexOf(v.temple) === -1 ? [v.temple] : []).map((t) => `<option${t === v.temple ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       ${(window.SITE.overseas || []).length ? `<div class="form-row"><span>國外（在國外的人選；台灣的選「台灣」）</span>${seg('overseas', [['', '台灣']].concat(window.SITE.overseas.map((o) => [o, o])), v.overseas || '')}</div>` : ''}
       <div class="form-row"><span>身分</span>${seg('identity', [['道親', '道親'], ['壇辦', '壇辦'], ['未求道', '未求道'], ['點傳師', '點傳師'], ['', '未填']], v.identity || '')}</div>
@@ -562,7 +563,7 @@
       await Api.admin('adminSaveMember', {
         row: m ? m.row : undefined, original: m ? m.name : undefined,
         member: { name: f.elements.name.value, identity: f.querySelector('input[name=identity]:checked').value, groups: g, note: f.elements.note.value, active: f.elements.active.checked,
-          birth: birthChanged(f, v), temple: f.elements.temple.value, parents: f.elements.parents.value, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, overseas: f.querySelector('input[name=overseas]:checked') ? f.querySelector('input[name=overseas]:checked').value : undefined, vegetarian: f.querySelector('input[name=identity]:checked').value === '道親' && f.elements.vegetarian.checked }
+          birth: birthChanged(f, v), temple: f.elements.temple.value, parents: f.elements.parents.value, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, showAlias: f.elements.showAlias.checked, overseas: f.querySelector('input[name=overseas]:checked') ? f.querySelector('input[name=overseas]:checked').value : undefined, vegetarian: f.querySelector('input[name=identity]:checked').value === '道親' && f.elements.vegetarian.checked }
       });
       notice(AdminPage.notice('success', m ? '已存檔' : '已新增成員', f.elements.name.value.trim()));
       afterWrite(reload);
