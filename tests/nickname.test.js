@@ -1,4 +1,4 @@
-// 名單顯示小名或真名（2026/11/30）：小名＝成員的第一個別名；每台自己選；勤務勾「名單用真名」（報保險）一律真名。
+// 名單顯示別名或真名（2026/11/30）：成員勾「大家看到別名」顯示第一個別名；勤務勾「名單用真名」（報保險）一律真名。
 // 測試用的名字一律用假名，本儲存庫不放真實人名。
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -7,7 +7,7 @@ global.window = global.window || {};
 require('../js/format.js');
 const Fmt = global.window.Fmt;
 
-test('小名：名單帶第一個別名、沒有別名就空白；切換顯示；名單用真名', () => {
+test('別名：名單帶第一個別名、沒有別名就空白；沒勾的顯示真名；名單用真名存得起來', () => {
   const env = createEnv(Date.UTC(2026, 11, 1, 2, 0, 0)); // 12/1
   const token = env.post({ action: 'adminLogin', password: 'test-pass' }).data.token;
   const call = (action, body) => env.post(Object.assign({ action, token }, body));
@@ -23,23 +23,17 @@ test('小名：名單帶第一個別名、沒有別名就空白；切換顯示�
 
   const d = env.get({ action: 'getDuty', id }).data;
   const by = Object.fromEntries(d.signups.map((s) => [s.name, s.nick]));
-  assert.deepEqual(by, { 測試甲: '小甲', 測試乙: '', 測試丙: '丙丙' }, '打別名報名記真名，小名是第一個別名');
+  assert.deepEqual(by, { 測試甲: '小甲', 測試乙: '', 測試丙: '丙丙' }, '打別名報名記真名，nick 是第一個別名');
   assert.equal(d.realName, false);
 
-  // 開網站一次拿的（getBundle）也有小名
+  // 開網站一次拿的（getBundle）也有別名
   const b = env.get({ action: 'getBundle', from: '2026-12-01', to: '2026-12-31' }).data;
   assert.equal(b.details[id].signups.find((s) => s.name === '測試甲').nick, '小甲');
 
-  // 顯示：還沒選＝真名；選小名後有小名的顯示小名、沒有的照舊真名
-  const store = {};
-  global.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  // 沒勾「大家看到別名」：照舊顯示真名
   const jia = d.signups.find((s) => s.name === '測試甲');
-  const yi = d.signups.find((s) => s.name === '測試乙');
-  assert.equal(Fmt.nameMode(), 'real');
+  assert.equal(jia.showNick, false);
   assert.equal(Fmt.who(jia, d), '測試甲');
-  Fmt.setNameMode('nick');
-  assert.equal(Fmt.who(jia, d), '小甲');
-  assert.equal(Fmt.who(yi, d), '測試乙', '沒有小名照舊真名');
 
   // 勤務勾「名單用真名」：存得起來，一律真名
   const edit = call('adminDutyForEdit', { id }).data;
@@ -48,10 +42,7 @@ test('小名：名單帶第一個別名、沒有別名就空白；切換顯示�
   assert.equal(saved.ok, true, JSON.stringify(saved.error));
   const d2 = env.get({ action: 'getDuty', id }).data;
   assert.equal(d2.realName, true);
-  assert.equal(Fmt.who(d2.signups.find((s) => s.name === '測試甲'), d2), '測試甲', '報保險的活動一律真名');
   assert.equal(call('adminDutyForEdit', { id }).data.duty.realName, '是', '編輯畫面帶得出來');
-  Fmt.setNameMode('real');
-  delete global.localStorage;
 });
 
 test('大家看到別名：成員勾了，名單一律顯示第一個別名（報保險的活動除外）；感謝排行榜也是；沒有別名不能勾', () => {
@@ -83,11 +74,9 @@ test('大家看到別名：成員勾了，名單一律顯示第一個別名（�
   const s1 = d.signups.find((s) => s.name === '測試甲');
   const s2 = d.signups.find((s) => s.name === '測試乙');
   assert.deepEqual([s1.nick, s1.showNick, s2.nick, s2.showNick], ['小甲', true, '小乙', false]);
-  global.localStorage = { getItem: () => null, setItem: () => {} }; // 這台還沒選＝真名
-  assert.equal(Fmt.who(s1, d), '小甲', '勾了的人一律小名');
-  assert.equal(Fmt.who(s2, d), '測試乙', '沒勾的人照這台的選擇');
+  assert.equal(Fmt.who(s1, d), '小甲', '勾了的人顯示別名');
+  assert.equal(Fmt.who(s2, d), '測試乙', '沒勾的人顯示真名');
   assert.equal(Fmt.who(s1, Object.assign({}, d, { realName: true })), '測試甲', '報保險的活動一律真名');
-  delete global.localStorage;
   const th = env.get({ action: 'thanks' }).data.list.map((x) => x.name).sort();
   assert.deepEqual(th, ['小甲', '測試乙'], '感謝排行榜也顯示別名');
 });

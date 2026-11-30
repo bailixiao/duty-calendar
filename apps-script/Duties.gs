@@ -88,8 +88,8 @@ function dutyDetail_(duty, positions, signups) {
       date: s['日期'],
       positionId: s['了愿項目ID'],
       name: s['姓名'],
-      nick: nickOf_(nicks, s['姓名'], s['佛堂']), // 小名＝第一個別名（名單可以切換顯示，2026/11/30）
-      showNick: !!(nickHit_(nicks, s['姓名'], s['佛堂']) || {}).show, // 成員勾了「大家看到別名」：一律顯示小名（勤務勾了名單用真名除外）
+      nick: nickOf_(nicks, s['姓名'], s['佛堂']), // 第一個別名（勾了「大家看到別名」的顯示這個，2026/11/30）
+      showNick: !!(nickHit_(nicks, s['姓名'], s['佛堂']) || {}).show, // 成員勾了「大家看到別名」：名單顯示別名（勤務勾了名單用真名除外）
       temple: s['佛堂'] || '',
       accompany: s['陪同'] === '是',
       leader: s['組長'] === '是', // 職司表的組長 ★
@@ -107,7 +107,7 @@ function dutyDetail_(duty, positions, signups) {
 }
 
 /**
- * 小名對照（2026/11/30）：名字 → [{ temple, nick }]（成員的第一個別名）。名單可以切換顯示小名或真名。
+ * 小名對照（2026/11/30）：名字 → [{ temple, nick }]（成員的第一個別名、有沒有勾「大家看到別名」）。
  * 同一次請求重複用（getBundle 一次算很多勤務），記在 NICK_MAP_。
  */
 var NICK_MAP_ = null;

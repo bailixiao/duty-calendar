@@ -99,7 +99,7 @@ function normalizeDutyInput_(input, ctx) {
   duty['分壇看得到'] = input.hqShow === true || input.hqShow === '是' || input.hqShow === 'true' ? '是' : '';
   // 提醒上傳照片：活動最後一天的隔天早上，推播給有來的人（Album.gs albumRemind_，是／空白，2026/11/24）
   duty['提醒上傳照片'] = input.photoRemind === true || input.photoRemind === '是' || input.photoRemind === 'true' ? '是' : '';
-  // 用真名：名單一律顯示真名，不照各人選的小名（報保險，是／空白，2026/11/30）
+  // 用真名：名單一律顯示真名，勾了「大家看到別名」的人也是真名（報保險，是／空白，2026/11/30）
   duty['用真名'] = input.realName === true || input.realName === '是' || input.realName === 'true' ? '是' : '';
   // 停課（2026/11/27）：這一天不上課／活動取消。存「是」或停課原因（最多 40 字）；行事曆標停課、不能報名、不算缺人、統計不算
   var cancelWhy = cleanText_(input.cancelReason || '').slice(0, 40);

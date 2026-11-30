@@ -125,7 +125,7 @@
   }
 
   /**
-   * 一個勤務的報名名單（報名頁「⬇ 匯出報名名單」，2026/11/30）：報保險要真名，所以真名、小名都列。
+   * 一個勤務的報名名單（報名頁「⬇ 匯出報名名單」，2026/11/30）：報保險要真名，所以真名、別名都列。
    * d＝勤務詳情（positions、signups 有 name、nick、temple、accompany）
    */
   async function roster(d) {
@@ -137,7 +137,7 @@
     addSheet(X, wb, '報名名單', [
       [d.name, d.start === d.end ? d.start : d.start + '～' + d.end],
       [],
-      ['日期', '了愿項目', '真名', '小名', '佛堂', '陪同'],
+      ['日期', '了愿項目', '真名', '別名', '佛堂', '陪同'],
       ...list.map((x) => [x.date, (pos.get(x.positionId) || {}).name || '', x.name, x.nick || '', x.temple || '', x.accompany ? '是' : ''])
     ], [11, 16, 12, 10, 12, 6]);
     X.writeFile(wb, safeFile(`報名名單_${d.name}_${d.start}`) + '.xlsx');

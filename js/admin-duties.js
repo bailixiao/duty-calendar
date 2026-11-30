@@ -1037,8 +1037,8 @@
 
           <fieldset class="form-block">
             <legend>🪪 名單用真名</legend>
-            <label class="check"><input type="checkbox" name="realName"${s.realName === true || s.realName === '是' ? ' checked' : ''}> 這個${T()}要報保險：報名名單一律顯示真名（不顯示小名）</label>
-            <p class="hint">平常家人可以在名單上自己選看真名或小名（小名＝成員的第一個別名）；勾了這個，大家看到的都是真名。管理者在報名頁可以匯出有真名、小名的 Excel。</p>
+            <label class="check"><input type="checkbox" name="realName"${s.realName === true || s.realName === '是' ? ' checked' : ''}> 這個${T()}要報保險：報名名單一律顯示真名（不顯示別名）</label>
+            <p class="hint">成員勾了「大家看到的名字用別名」的人，平常名單上顯示別名；這個活動勾了這個，大家看到的都是真名。管理者在報名頁可以匯出有真名、別名的 Excel。</p>
           </fieldset>
 
           ${window.Region && Region.code === 'hq' ? '' : `<fieldset class="form-block">

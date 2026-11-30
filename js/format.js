@@ -267,25 +267,19 @@
     return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
   }
 
-  // 名單顯示小名或真名（2026/11/30）：每台手機自己選（還沒選過＝真名）；勤務勾了「名單用真名」（報保險）一律真名
-  const NAME_MODE_KEY = 'duty-calendar:name-mode';
-  function nameMode() {
-    try { return localStorage.getItem(NAME_MODE_KEY) === 'nick' ? 'nick' : 'real'; } catch (e) { return 'real'; }
-  }
-  function setNameMode(mode) {
-    try { localStorage.setItem(NAME_MODE_KEY, mode === 'nick' ? 'nick' : 'real'); } catch (e) { /* 私密模式存不了就算了 */ }
-  }
-  /** 名單上要顯示的名字：s＝報名（name 真名、nick 小名），duty.realName＝這個活動一律用真名 */
+  /**
+   * 名單上要顯示的名字（2026/11/30）：s＝報名（name 真名、nick 第一個別名、showNick 成員勾了「大家看到別名」）。
+   * 勾了的人顯示別名；勤務勾了「名單用真名」（duty.realName，報保險）一律真名。
+   */
   function who(s, duty) {
     if (!s) return '';
-    if (!s.nick || (duty && duty.realName)) return s.name;
-    return s.showNick || nameMode() === 'nick' ? s.nick : s.name; // showNick：成員勾了「大家看到別名」
+    return s.nick && s.showNick && !(duty && duty.realName) ? s.nick : s.name;
   }
 
   window.Fmt = {
     parseTime,
     esc, toDateStr, parseDate, addDays, datesBetween, rocYear, weekday, shortDate, rocDate, catLabel,
     timeRange, cardTime, effectiveMin, dayState, cancelLabel, seriesName, groupSeries, groupText, groupNames, leaderWord, ticketSum, ticketGroups, sameName, byStroke, setContact, askAdmin, shortDateList,
-    nameMode, setNameMode, who
+    who
   };
 })();

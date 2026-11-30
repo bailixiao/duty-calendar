@@ -381,7 +381,6 @@
         </select>
         <input class="input" type="search" data-q placeholder="搜尋姓名、${esc(window.SITE.temple)}或組別" value="${esc(memberState.q)}">
       </div>
-      <div class="name-mode" role="group" aria-label="名字顯示真名或小名"><span>名字顯示</span>${[['real', '真名'], ['nick', '小名']].map(([k, t]) => `<button type="button" class="name-mode-btn${Fmt.nameMode() === k ? ' is-on' : ''}" data-name-mode="${k}" aria-pressed="${Fmt.nameMode() === k}">${t}</button>`).join('')}</div>
       <div class="seg identity-filter" data-identity-filter></div>
       <div data-rows></div>
       <p class="hint">停用的成員不會出現在報名的名字提示裡；過去的報名紀錄不受影響。改名也不會改到過去的報名紀錄。</p>`;
@@ -389,10 +388,10 @@
     const rows = body.querySelector('[data-rows]');
     const fam = Family.generations(data.members);
     const famTags = (m) => { const f = fam.get(m); const st = Family.schoolStage(m.birthYear, data.today); return (f && f.label ? `<span class="tag tag-gen">${esc(f.label)}</span>` : '') + (st ? `<span class="tag tag-stage">${esc(st.label)}</span>` : ''); };
-    // 名字顯示真名或小名（2026/11/30）：和報名名單同一個選擇（Fmt.nameMode，記在這台）；小名＝第一個別名
+    // 勾了「大家看到別名」的成員：大字顯示第一個別名、括號寫真名（2026/11/30）
     const cardName = (m) => {
       const al = m.aliases || [];
-      if ((m.showAlias || Fmt.nameMode() === 'nick') && al.length) return `${esc(al[0])}<small class="person-alias">（${esc([m.name].concat(al.slice(1)).join('、'))}）</small>`;
+      if (m.showAlias && al.length) return `${esc(al[0])}<small class="person-alias">（${esc([m.name].concat(al.slice(1)).join('、'))}）</small>`;
       return esc(m.name) + (al.length ? `<small class="person-alias">（${esc(al.join('、'))}）</small>` : '');
     };
     const card = (m) => `
@@ -411,8 +410,8 @@
         if (memberState.missing === 'any' ? !missingOf(m).length : (memberState.missing && !MISSING.find(([k]) => k === memberState.missing)[2](m))) return false;
         return !q || m.name.indexOf(q) !== -1 || (m.aliases || []).some((a) => a.indexOf(q) !== -1) || (m.temple || '').indexOf(q) !== -1 || GROUP_TYPES.some((t) => (m.groups[t] || '').indexOf(q) !== -1);
       });
-      const shown = (m) => ((m.showAlias || Fmt.nameMode() === 'nick') && (m.aliases || [])[0]) || m.name;
-      base.sort((a, b) => Fmt.byStroke(shown(a), shown(b))); // 照顯示的名字（真名或小名），筆劃少到多
+      const shown = (m) => (m.showAlias && (m.aliases || [])[0]) || m.name;
+      base.sort((a, b) => Fmt.byStroke(shown(a), shown(b))); // 照顯示的名字，筆劃少到多
       // 身分分類：按鈕附人數；選「全部」時分段列出
       const of = (id) => base.filter((m) => (m.identity || '') === id);
       const seg = body.querySelector('[data-identity-filter]');
@@ -506,11 +505,6 @@
     body.querySelector('[data-filter]').addEventListener('change', (ev) => { memberState.filter = ev.target.value; renderMembers(body, guard, data, false, reload); });
     body.querySelector('[data-missing]').addEventListener('change', (ev) => { memberState.missing = ev.target.value; draw(); });
     body.querySelector('[data-q]').addEventListener('input', (ev) => { memberState.q = ev.target.value; draw(); });
-    body.querySelectorAll('[data-name-mode]').forEach((b) => b.addEventListener('click', () => {
-      Fmt.setNameMode(b.dataset.nameMode);
-      body.querySelectorAll('[data-name-mode]').forEach((x) => { const on = x === b; x.classList.toggle('is-on', on); x.setAttribute('aria-pressed', String(on)); });
-      draw();
-    }));
     if (canEditPeople()) {
       body.querySelector('[data-add]').addEventListener('click', () => editMember(null, data.groups, guard, reload));
       body.querySelector('[data-from-signups]').addEventListener('click', () => fromSignups(guard, reload));
@@ -535,7 +529,7 @@
       <h2 class="modal-title">${m ? '編輯成員' : '新增成員'}</h2>
       ${m ? '<div data-photos></div>' : ''}
       <label class="form-row"><span>姓名（請用真名）</span><input class="input" name="name" value="${esc(v.name)}" required></label>
-      <label class="form-row"><span>別名（小名、其他寫法，用「、」分開；第一個會當名單上的小名；報名打別名會記成這位）</span><input class="input" name="aliases" value="${esc((v.aliases || []).join('、'))}" placeholder="例：小明、阿明"></label>
+      <label class="form-row"><span>別名（小名、其他寫法，用「、」分開；報名打別名會記成這位）</span><input class="input" name="aliases" value="${esc((v.aliases || []).join('、'))}" placeholder="例：小明、阿明"></label>
       <label class="check"><input type="checkbox" name="showAlias"${v.showAlias ? ' checked' : ''}> 大家看到的名字用別名（第一個）：行事曆名單、成員清單、感謝排行榜都顯示別名；姓名欄還是存身分證的名字（報保險、匯出用）</label>
       <label class="form-row"><span>${esc(window.SITE.temple)}（同名同姓時用來分；不知道可以空著）</span><select class="input" name="temple"><option value="">（不知道／空白）</option>${templeOptions.concat(v.temple && templeOptions.indexOf(v.temple) === -1 ? [v.temple] : []).map((t) => `<option${t === v.temple ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       ${(window.SITE.overseas || []).length ? `<div class="form-row"><span>國外（在國外的人選；台灣的選「台灣」）</span>${seg('overseas', [['', '台灣']].concat(window.SITE.overseas.map((o) => [o, o])), v.overseas || '')}</div>` : ''}
@@ -1193,7 +1187,7 @@
       <label class="form-row"><span>學校（選填）</span><input class="input" name="school" maxlength="50" value="${esc(m.school || '')}" placeholder="例：某某國小"></label>
       <label class="form-row"><span>興趣、其他（選填）</span><input class="input" name="interest" maxlength="200" value="${esc(m.interest || '')}" placeholder="例：畫畫、打鼓、喜歡幫忙"></label>
       <label class="form-row"><span>備註（選填）</span><input class="input" name="note" maxlength="200" value="${esc(m.note || '')}"></label>
-      <label class="form-row"><span>別名（選填，小名、以前的名字，用「、」分開；第一個會當名單上的小名）</span><input class="input" name="aliases" maxlength="100" value="${esc((m.aliases || []).join('、'))}" placeholder="例：小明"></label>`,
+      <label class="form-row"><span>別名（選填，小名、以前的名字，用「、」分開）</span><input class="input" name="aliases" maxlength="100" value="${esc((m.aliases || []).join('、'))}" placeholder="例：小明"></label>`,
     async (f) => {
       const res = await Api.admin('adminSetFamily', { row: m.row, original: m.name, parents: f.elements.parents.value, birth: birthChanged(f, m), school: f.elements.school.value, interest: f.elements.interest.value, note: f.elements.note.value, aliases: f.elements.aliases.value });
       if (res && res.members) memberList = res.members;
