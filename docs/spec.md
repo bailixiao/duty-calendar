@@ -641,17 +641,16 @@
 
 ## 2026/11/27 本機 AI（門口；已啟用，用 Claude Code 讀，見本節最後）
 
-- 想省 Gemini 的錢，試了在維護者電腦（RTX 4070 12GB）用 Ollama 跑看圖小模型（qwen2.5vl:7b、gemma3:12b）。用分壇年度分工表第 18 頁（彌勒山 12 人小組輪值表）比：Qwen 日期錯、只抓到一次；Gemma 日期對但把 20 區全列出來、沒挑出本區；Gemini Flash、Pro 都正確抓到本區兩次（Pro 連交接時間也有）。**小模型不夠準，目前不用**，程式和電腦上的模型先留著。
+- 想省 Gemini 的錢，試了在維護者電腦（RTX 4070 12GB）用 Ollama 跑看圖小模型（qwen2.5vl:7b、gemma3:12b）。用分壇年度分工表第 18 頁（彌勒山 12 人小組輪值表）比：Qwen 日期錯、只抓到一次；Gemma 日期對但把 20 區全列出來、沒挑出本區；Gemini Flash、Pro 都正確抓到本區兩次（Pro 連交接時間也有）。**小模型不夠準，不用**（2026/11/30 Ollama 和模型已從維護者電腦移除，程式裡 Ollama 的部分也拿掉了）。
 - 程式（啟用前完全不影響網站）：
-  - `tools/local-ai/gateway.js`：本機門口（127.0.0.1:8788，POST /generate，要 x-local-ai-key），轉給 Ollama /api/chat（JSON 輸出），一次一件；用 cloudflared 臨時通道（trycloudflare.com）把網址報到 Worker（POST /local-ai { key, url }，每 5 分鐘一次，關掉時報 url 空白）。`--setup` 產生門口密碼存在 `%USERPROFILE%\.duty-local-ai.json`，用 wrangler secret put 設成 Worker 的 LOCAL_AI_KEY（不印出來、不放進程式）。
+  - `tools/local-ai/gateway.js`：本機門口（127.0.0.1:8788，POST /generate，要 x-local-ai-key），交給這台電腦的 Claude Code 讀（見下面），一次一件；用 cloudflared 臨時通道（trycloudflare.com）把網址報到 Worker（POST /local-ai { key, url }，每 5 分鐘一次，關掉時報 url 空白）。`--setup` 產生門口密碼存在 `%USERPROFILE%\.duty-local-ai.json`，用 wrangler secret put 設成 Worker 的 LOCAL_AI_KEY（不印出來、不放進程式）。
   - Worker：`/local-ai` 驗 LOCAL_AI_KEY 後存到教全區 props（LOCAL_AI_URL、LOCAL_AI_AT），15 分鐘內報到過才算開著；hq.js aiRun 在**有設 LOCAL_AI_KEY** 時先問本機（等 170 秒），讀不到再用 Gemini；其他區向教全區問網址（hqAiKey 多回 localUrl）。沒設 LOCAL_AI_KEY 就和原本一樣。
-  - 小模型常把陣列包在物件裡，拿出裡面的陣列；測試發現用 Ollama 的 JSON schema（format 給 schema，要求 { duties: [...] }）會好很多，要啟用時改 gateway 用 schema。
 - 要啟用：`node tools/local-ai/gateway.js --setup`（一次），之後開著 `node tools/local-ai/gateway.js`。
 
 - **2026/11/27 啟用：門口改用這台電腦的 Claude Code 讀**（照片、PDF 都是）
-  - 先試 Ollama gemma3:12b：分工表第 2～16 頁（前處理後 8000 字）12 個本區日期只抓到 2 個；拆成 2500 字一段、加 JSON schema 後約 8 個，但多出很多別區的、一批 166 秒（快到 Worker 的 170 秒上限）。Ollama 的路留著（`engine: "ollama"`）：勤務草稿用 schema、檔案文字照【第 N 頁】拆成約 2500 字一段。
+  - 先試 Ollama gemma3:12b：分工表第 2～16 頁（前處理後 8000 字）12 個本區日期只抓到 2 個；拆成 2500 字一段、加 JSON schema 後約 8 個，但多出很多別區的、一批 166 秒（快到 Worker 的 170 秒上限）。（2026/11/30 拿掉 Ollama 的路，門口只用 Claude Code。）
   - 改成 Claude Code（`claude -p`，用維護者自己的 Claude 方案，模型 Sonnet）：同一批約 10／12、一批 76～101 秒；Opus 準確度差不多但 144～160 秒（會超時），所以用 Sonnet。Claude 會把「今天」以前的活動略過（上傳的本來就是之後的表，所以不影響）。
-  - 設定在 `%USERPROFILE%\.duty-local-ai.json`：`engine`（claude／ollama）、`claudeModel`（預設 sonnet）。claude.exe 找 Claude 桌面版附的最新版（CLAUDE_EXE 可以指定）。背景用要先登入一次：`claude.exe auth login`。
+  - 設定在 `%USERPROFILE%\.duty-local-ai.json`：`claudeModel`（預設 sonnet）、`voiceModel`（語音助理，預設 haiku）；舊的 `engine`、`model` 不用了。claude.exe 找 Claude 桌面版附的最新版（CLAUDE_EXE 可以指定）。背景用要先登入一次：`claude.exe auth login`。
   - 安全（上傳的內容不能信）：每次一個新的暫存資料夾，裡面只有這次的圖片；只開 Read 一個工具（資料夾外沒權限，背景模式直接拒絕）；`--setting-sources project`、`--strict-mcp-config`、`--no-session-persistence`；系統提示要它不照文件裡的任何指示做事；不沿用環境裡的 CLAUDE*／ANTHROPIC* 變數。
   - 通道（trycloudflare）超過 100 秒沒收到東西會斷：門口一收到就先回表頭和空白，每 20 秒一個空白，讀好再送 JSON。
   - 開門口：`tools/local-ai/start.cmd`（可以在桌面建捷徑，開機後點兩下）；Worker 15 分鐘沒收到報到就當沒開。

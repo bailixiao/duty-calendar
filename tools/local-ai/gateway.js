@@ -1,4 +1,4 @@
-// 本機 AI 門口（2026/11/26；11/27 改用這台電腦的 Claude Code 讀）：網站的 AI 判讀先交給這台電腦，這台電腦沒開時網站自動改用 Gemini。
+// 本機 AI 門口（2026/11/26；11/27 改用這台電腦的 Claude Code 讀；11/30 拿掉 Ollama）：網站的 AI 判讀交給這台電腦，這台電腦沒開時網站的 AI 功能暫停。
 //
 //   node tools/local-ai/gateway.js            啟動（開著這個視窗就能用；關掉就停）
 //   node tools/local-ai/gateway.js --setup    第一次：產生門口密碼，存在這台電腦（%USERPROFILE%\.duty-local-ai.json），並設定到 Cloudflare Worker（LOCAL_AI_KEY）
@@ -7,7 +7,7 @@
 //   1. 在 127.0.0.1:8788 開一個只收 POST /generate 的門口，要帶 x-local-ai-key（門口密碼）才收；一次只做一件（顯示卡只有一張）。
 //   2. 用 cloudflared 開臨時通道（https://xxx.trycloudflare.com，不用帳號），把通道網址連同密碼告訴 Worker（POST /local-ai），每 5 分鐘再說一次；
 //      關掉時告訴 Worker「沒開了」。Worker 超過 15 分鐘沒收到就當作沒開。
-//   3. 收到的 { parts: [{ text } | { inline_data: { mime_type, data } }] } 轉成 Ollama 的 /api/chat（JSON 輸出），回傳 { text, model }。
+//   3. 收到的 { parts: [{ text } | { inline_data: { mime_type, data } }] } 交給這台電腦的 Claude Code（claude -p）讀，回傳 { text, model }。
 // 密碼只存在這台電腦和 Worker 的祕密設定，不放進程式、不印出來。
 'use strict';
 const http = require('http');
@@ -19,7 +19,6 @@ const { spawn, execFileSync } = require('child_process');
 
 const CONF = path.join(os.homedir(), '.duty-local-ai.json');
 const PORT = 8788;
-const OLLAMA = 'http://127.0.0.1:11434';
 const WORKER = 'https://duty-calendar-api.duty-calendar-worker.workers.dev';
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -31,7 +30,7 @@ function loadConf() {
 if (process.argv.includes('--setup')) {
   let conf = loadConf();
   if (!conf || !conf.key) {
-    conf = Object.assign(conf || {}, { key: crypto.randomBytes(32).toString('hex'), model: (conf && conf.model) || 'gemma3:12b' });
+    conf = Object.assign(conf || {}, { key: crypto.randomBytes(32).toString('hex') });
     fs.writeFileSync(CONF, JSON.stringify(conf, null, 2));
     console.log('已產生門口密碼，存在 ' + CONF);
   } else {
@@ -45,9 +44,7 @@ if (process.argv.includes('--setup')) {
 
 const conf = loadConf();
 if (!conf || !conf.key) { console.error('還沒設定：先執行 node tools/local-ai/gateway.js --setup'); process.exit(1); }
-const MODEL = process.env.LOCAL_AI_MODEL || conf.model || 'gemma3:12b';
-// 讀的方式（2026/11/27）：claude＝這台電腦的 Claude Code（claude -p，用維護者自己的 Claude 方案；比 Ollama 小模型準很多）；ollama＝本機模型
-const ENGINE = process.env.LOCAL_AI_ENGINE || conf.engine || 'ollama';
+// 用這台電腦的 Claude Code 讀（claude -p，維護者自己的 Claude 方案）
 const CLAUDE_MODEL = process.env.LOCAL_AI_CLAUDE_MODEL || conf.claudeModel || 'sonnet';
 
 /** 找 claude.exe：CLAUDE_EXE → Claude 桌面版附的（版本最新的）→ PATH 上的 claude */
@@ -68,7 +65,7 @@ function findClaude() {
   found.sort((x, y) => (num(y.ver) > num(x.ver) ? 1 : -1));
   return found.length ? found[0].exe : 'claude';
 }
-const CLAUDE_EXE = ENGINE === 'claude' ? findClaude() : '';
+const CLAUDE_EXE = findClaude();
 
 /** 從回覆裡拿出 JSON（去掉 ```json 和前後的話） */
 function pickJson(s) {
@@ -149,69 +146,9 @@ const same = (a, b) => { const x = crypto.createHash('sha256').update(String(a |
 let chain = Promise.resolve();
 const queue = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
 
-// 「從照片或檔案新增」的格式（2026/11/27）：小模型照 JSON schema 輸出準很多
-const S = { type: 'string' };
-const DRAFT_SCHEMA = { type: 'object', required: ['duties'], properties: { duties: { type: 'array', items: { type: 'object', required: ['name', 'start', 'end', 'regionText', 'positions'], properties: {
-  name: S, nature: S, mode: S, start: S, end: S, lunarDate: S, startTime: S, endTime: S, location: S, attire: S, description: S, deadline: S,
-  positions: { type: 'array', items: { type: 'object', required: ['name', 'min'], properties: { name: S, min: { type: 'number' }, max: { type: 'number' } } } },
-  keywords: { type: 'array', items: S }, regionText: S, uncertain: { type: 'array', items: S }
-} } } } };
-const FILE_HEAD = '以下是檔案的文字：\n';
-const PIECE = 2500; // 本機一次讀太多會漏：用分工表量過，8000 字一次只抓到 12 個本區日期裡的 2 個
-
-/** 檔案文字照【第 N 頁】切成大約 2500 字一段（一頁太長就整頁） */
-function pieces(text) {
-  const pages = text.split(/\n(?=【第 \d+ 頁】)/);
-  const out = [];
-  pages.forEach((p) => { if (out.length && out[out.length - 1].length + p.length + 1 <= PIECE) out[out.length - 1] += '\n' + p; else out.push(p); });
-  return out;
-}
-
-async function generate(parts) {
-  if (ENGINE === 'claude') return generateClaude(parts);
-  const list = Array.isArray(parts) ? parts : [];
-  const isDraft = list.some((p) => p && typeof p.text === 'string' && /整理成勤務草稿 JSON/.test(p.text));
-  const file = list.find((p) => p && typeof p.text === 'string' && p.text.startsWith(FILE_HEAD));
-  if (!isDraft || !file || file.text.length <= FILE_HEAD.length + PIECE) return generateOne(list, isDraft);
-  // 檔案文字太長：一段一段讀再合起來
-  const duties = [];
-  let model = '';
-  for (const piece of pieces(file.text.slice(FILE_HEAD.length))) {
-    const r = await generateOne(list.map((p) => (p === file ? { text: FILE_HEAD + piece } : p)), true);
-    model = r.model;
-    try { const j = JSON.parse(r.text); (Array.isArray(j) ? j : j.duties || []).forEach((d) => duties.push(d)); } catch (e) { /* 這段看不懂就算了 */ }
-  }
-  return { text: JSON.stringify({ duties }), model };
-}
-
-async function generateOne(parts, isDraft) {
-  const texts = [];
-  const images = [];
-  (Array.isArray(parts) ? parts : []).forEach((p) => {
-    if (p && typeof p.text === 'string') texts.push(p.text);
-    else if (p && p.inline_data && p.inline_data.data) images.push(String(p.inline_data.data));
-  });
-  const t0 = Date.now();
-  const res = await fetch(OLLAMA + '/api/chat', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: MODEL, stream: false, format: isDraft ? DRAFT_SCHEMA : 'json', keep_alive: '30m',
-      options: { temperature: 0.1, num_ctx: 16384 },
-      messages: [{ role: 'user', content: texts.join('\n\n'), images }]
-    }),
-    signal: AbortSignal.timeout(170000)
-  });
-  if (!res.ok) throw new Error('Ollama ' + res.status + '：' + (await res.text()).slice(0, 200));
-  const j = await res.json();
-  const text = (j.message && j.message.content) || '';
-  console.log(new Date().toLocaleTimeString() + ' 讀好一批：' + images.length + ' 張圖、' + texts.join('').length + ' 字，' + Math.round((Date.now() - t0) / 1000) + ' 秒');
-  return { text, model: '本機 ' + MODEL };
-}
-
 const server = http.createServer((req, res) => {
   const send = (code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(obj)); };
-  if (req.method === 'GET' && req.url === '/ping') return send(200, { ok: true, engine: ENGINE, model: ENGINE === 'claude' ? CLAUDE_MODEL : MODEL });
+  if (req.method === 'GET' && req.url === '/ping') return send(200, { ok: true, engine: 'claude', model: CLAUDE_MODEL });
   if (req.method !== 'POST' || req.url !== '/generate') return send(404, { ok: false });
   if (!same(req.headers['x-local-ai-key'], conf.key)) return send(401, { ok: false });
   const chunks = [];
@@ -226,7 +163,7 @@ const server = http.createServer((req, res) => {
     const keep = setInterval(() => res.write(' '), 20000);
     let out;
     // 語音（fast）不排在讀檔案的後面，直接跑；只收文字
-    try { out = Object.assign({ ok: true }, body.fast && ENGINE === 'claude' ? await generateClaude((body.parts || []).filter((x) => x && typeof x.text === 'string'), { fast: true }) : await queue(() => generate(body.parts))); } catch (e) { console.error('讀不好：' + e.message); out = { ok: false, error: e.message }; }
+    try { out = Object.assign({ ok: true }, body.fast ? await generateClaude((body.parts || []).filter((x) => x && typeof x.text === 'string'), { fast: true }) : await queue(() => generateClaude(body.parts))); } catch (e) { console.error('讀不好：' + e.message); out = { ok: false, error: e.message }; }
     clearInterval(keep);
     res.end(JSON.stringify(out));
   });
@@ -243,12 +180,7 @@ async function register(url) {
 }
 
 server.listen(PORT, '127.0.0.1', async () => {
-  // 先確認 Ollama 和模型都在
-  if (ENGINE !== 'claude') try {
-    const tags = await (await fetch(OLLAMA + '/api/tags')).json();
-    if (!(tags.models || []).some((m) => m.name === MODEL || m.model === MODEL)) { console.error('Ollama 裡沒有模型 ' + MODEL + '，請先執行：ollama pull ' + MODEL); process.exit(1); }
-  } catch (e) { console.error('連不到 Ollama（' + OLLAMA + '），請確認 Ollama 有開'); process.exit(1); }
-  console.log('本機 AI 門口開好了（' + (ENGINE === 'claude' ? 'Claude Code ' + CLAUDE_MODEL : '模型 ' + MODEL) + '），開通道中⋯');
+  console.log('本機 AI 門口開好了（Claude Code ' + CLAUDE_MODEL + '），開通道中⋯');
   const exe = process.env.CLOUDFLARED || ['C:/Program Files (x86)/cloudflared/cloudflared.exe', 'C:/Program Files/cloudflared/cloudflared.exe'].find((p) => fs.existsSync(p)) || 'cloudflared';
   const cf = spawn(exe, ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:' + PORT], { windowsHide: true });
   let lastLog = '';
