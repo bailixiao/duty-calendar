@@ -136,7 +136,7 @@
       // 需要人數：人數夠了就不寫；後台勾了「不寫需要人數」也不寫
       if (!skipNeed && duty.mode !== '公告型' && !needEnough(duty, (duty.days || {})[date])) out.push(`🙋 需要人數：${needText(duty, (duty.days || {})[date])}`);
       if (duty.leaderTitle && signups) {
-        const ls = [...new Set(signups.filter((s) => s.date === date && s.leader).map((s) => s.name))];
+        const ls = [...new Set(signups.filter((s) => s.date === date && s.leader).map((s) => Fmt.who(s, duty)))];
         out.push(`★ ${duty.leaderTitle}：${ls.length ? ls.join('、') : '還需要一位'}`);
       }
       const roster = rosterLines(duty, date, signups);
@@ -184,9 +184,9 @@
   function rosterLines(duty, date, signups) {
     if (!signups || duty.mode === '公告型' || !duty.positions || !duty.positions.length) return [];
     return duty.positions.map((p) => {
-      const names = signups.filter((s) => s.date === date && s.positionId === p.id && !s.accompany).map((s) => s.name);
+      const names = signups.filter((s) => s.date === date && s.positionId === p.id && !s.accompany).map((s) => Fmt.who(s, duty));
       // 陪同也列出來（名字後面寫「（陪同）」，不算在人數裡）
-      const acc = signups.filter((s) => s.date === date && s.positionId === p.id && s.accompany).map((s) => s.name + '（陪同）');
+      const acc = signups.filter((s) => s.date === date && s.positionId === p.id && s.accompany).map((s) => Fmt.who(s, duty) + '（陪同）');
       const all = names.concat(acc);
       return `・${p.name}了愿人員：${all.join('、')}`;
     });

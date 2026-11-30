@@ -1035,6 +1035,12 @@
             <p class="hint">只送給有報名、沒有被記未到，而且手機有開提醒（填了名字）的人。適合法會、大典、出遊這種會拍照的${T()}；天天都有的輪值不用勾。</p>
           </fieldset>
 
+          <fieldset class="form-block">
+            <legend>🪪 名單用真名</legend>
+            <label class="check"><input type="checkbox" name="realName"${s.realName === true || s.realName === '是' ? ' checked' : ''}> 這個${T()}要報保險：報名名單一律顯示真名（不顯示小名）</label>
+            <p class="hint">平常家人可以在名單上自己選看真名或小名（小名＝成員的第一個別名）；勾了這個，大家看到的都是真名。管理者在報名頁可以匯出有真名、小名的 Excel。</p>
+          </fieldset>
+
           ${window.Region && Region.code === 'hq' ? '' : `<fieldset class="form-block">
             <legend>📣 讓宏教分壇和其他區看得到</legend>
             <label class="check"><input type="checkbox" name="hqShow"${s.hqShow === true || s.hqShow === '是' ? ' checked' : ''}> 這是本區的大活動，讓分壇和其他區排活動時看得到（日期撞到會提醒）</label>
@@ -1248,6 +1254,7 @@
       if (f.elements.pinned) s.pinned = f.elements.pinned.checked;
       if (f.elements.hqShow) s.hqShow = f.elements.hqShow.checked;
       if (f.elements.photoRemind) s.photoRemind = f.elements.photoRemind.checked;
+      if (f.elements.realName) s.realName = f.elements.realName.checked;
       if (f.elements.cancelled) s.cancelled = f.elements.cancelled.checked;
       if (f.elements.cancelReason) s.cancelReason = f.elements.cancelReason.value.trim();
       if (f.elements.templePick) s.templePick = f.elements.templePick.checked;
@@ -1505,6 +1512,7 @@
         pinned: !!(s.pinned === true || s.pinned === '是'),
         hqShow: !!(s.hqShow === true || s.hqShow === '是'),
         photoRemind: !!(s.photoRemind === true || s.photoRemind === '是'),
+        realName: !!(s.realName === true || s.realName === '是'),
         cancelled: cancelOn(s),
         cancelReason: cancelOn(s) ? cancelWhy(s) : '',
         tickets: s.mode !== '公告型' && quotaOnly() && !!(s.tickets === true || s.tickets === '是'),

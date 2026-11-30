@@ -124,5 +124,26 @@
     X.writeFile(wb, safeFile(`${window.SITE.name}_完整備份_${data.at.slice(0, 10)}`) + '.xlsx');
   }
 
-  window.StatsExport = { general, edu, yearReport, backup };
+  /**
+   * 一個勤務的報名名單（報名頁「⬇ 匯出報名名單」，2026/11/30）：報保險要真名，所以真名、小名都列。
+   * d＝勤務詳情（positions、signups 有 name、nick、temple、accompany）
+   */
+  async function roster(d) {
+    const X = await lib();
+    const pos = new Map((d.positions || []).map((p, i) => [p.id, { name: p.name, i }]));
+    const list = (d.signups || []).slice().sort((a, b) => a.date.localeCompare(b.date)
+      || ((pos.get(a.positionId) || {}).i || 0) - ((pos.get(b.positionId) || {}).i || 0));
+    const wb = X.utils.book_new();
+    addSheet(X, wb, '報名名單', [
+      [d.name, d.start === d.end ? d.start : d.start + '～' + d.end],
+      [],
+      ['日期', '了愿項目', '真名', '小名', '佛堂', '陪同'],
+      ...list.map((x) => [x.date, (pos.get(x.positionId) || {}).name || '', x.name, x.nick || '', x.temple || '', x.accompany ? '是' : ''])
+    ], [11, 16, 12, 10, 12, 6]);
+    X.writeFile(wb, safeFile(`報名名單_${d.name}_${d.start}`) + '.xlsx');
+  }
+
+  window.StatsExport = { general, edu, yearReport, backup, roster };
+  // 報名頁（家人們的頁面）先 App.loadAdmin() 再呼叫這個（報名頁不直接用後台的 StatsExport）
+  if (window.App) window.App.exportRoster = roster; // App 在 app.js（一打開就載入）
 })();

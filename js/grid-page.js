@@ -31,7 +31,7 @@
         ${g.dates.map((x) => {
           const s = grp.cells[x.date][r];
           if (!s) return `<td class="grid-empty${x.today ? ' is-today' : ''}" data-date="${x.date}" data-pos="${esc(grp.position.id)}">—</td>`;
-          return `<td class="${x.today ? 'is-today' : ''}" data-date="${x.date}" data-pos="${esc(grp.position.id)}" data-sid="${esc(s.id)}"><span class="grid-name${s.leader ? ' is-leader' : ''}" data-sid="${esc(s.id)}">${s.leader ? '<span class="grid-star" title="組長">★</span>' : ''}${esc(s.name)}${s.accompany ? '<small>陪同</small>' : ''}${s.note ? `<button type="button" class="grid-note" data-note="${esc(s.id)}" aria-label="${esc(s.name)}的註記">註</button>` : ''}</span></td>`;
+          return `<td class="${x.today ? 'is-today' : ''}" data-date="${x.date}" data-pos="${esc(grp.position.id)}" data-sid="${esc(s.id)}"><span class="grid-name${s.leader ? ' is-leader' : ''}" data-sid="${esc(s.id)}">${s.leader ? '<span class="grid-star" title="組長">★</span>' : ''}${esc(Fmt.who(s, d))}${s.accompany ? '<small>陪同</small>' : ''}${s.note ? `<button type="button" class="grid-note" data-note="${esc(s.id)}" aria-label="${esc(s.name)}的註記">註</button>` : ''}</span></td>`;
         }).join('')}
       </tr>`).join('')).join('');
     return `

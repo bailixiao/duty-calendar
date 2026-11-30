@@ -521,7 +521,7 @@
     const { m: modal } = formModal(`
       <h2 class="modal-title">${m ? '編輯成員' : '新增成員'}</h2>
       <label class="form-row"><span>姓名（請用真名）</span><input class="input" name="name" value="${esc(v.name)}" required></label>
-      <label class="form-row"><span>別名（小名、其他寫法，用「、」分開；報名打別名會記成這位）</span><input class="input" name="aliases" value="${esc((v.aliases || []).join('、'))}" placeholder="例：小明、阿明"></label>
+      <label class="form-row"><span>別名（小名、其他寫法，用「、」分開；第一個會當名單上的小名；報名打別名會記成這位）</span><input class="input" name="aliases" value="${esc((v.aliases || []).join('、'))}" placeholder="例：小明、阿明"></label>
       <label class="form-row"><span>${esc(window.SITE.temple)}（同名同姓時用來分；不知道可以空著）</span><select class="input" name="temple"><option value="">（不知道／空白）</option>${templeOptions.concat(v.temple && templeOptions.indexOf(v.temple) === -1 ? [v.temple] : []).map((t) => `<option${t === v.temple ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
       ${(window.SITE.overseas || []).length ? `<div class="form-row"><span>國外（在國外的人選；台灣的選「台灣」）</span>${seg('overseas', [['', '台灣']].concat(window.SITE.overseas.map((o) => [o, o])), v.overseas || '')}</div>` : ''}
       <div class="form-row"><span>身分</span>${seg('identity', [['道親', '道親'], ['壇辦', '壇辦'], ['未求道', '未求道'], ['點傳師', '點傳師'], ['', '未填']], v.identity || '')}</div>
@@ -1175,7 +1175,7 @@
       <label class="form-row"><span>學校（選填）</span><input class="input" name="school" maxlength="50" value="${esc(m.school || '')}" placeholder="例：某某國小"></label>
       <label class="form-row"><span>興趣、其他（選填）</span><input class="input" name="interest" maxlength="200" value="${esc(m.interest || '')}" placeholder="例：畫畫、打鼓、喜歡幫忙"></label>
       <label class="form-row"><span>備註（選填）</span><input class="input" name="note" maxlength="200" value="${esc(m.note || '')}"></label>
-      <label class="form-row"><span>別名（選填，小名、以前的名字，用「、」分開）</span><input class="input" name="aliases" maxlength="100" value="${esc((m.aliases || []).join('、'))}" placeholder="例：小明"></label>`,
+      <label class="form-row"><span>別名（選填，小名、以前的名字，用「、」分開；第一個會當名單上的小名）</span><input class="input" name="aliases" maxlength="100" value="${esc((m.aliases || []).join('、'))}" placeholder="例：小明"></label>`,
     async (f) => {
       const res = await Api.admin('adminSetFamily', { row: m.row, original: m.name, parents: f.elements.parents.value, birth: birthChanged(f, m), school: f.elements.school.value, interest: f.elements.interest.value, note: f.elements.note.value, aliases: f.elements.aliases.value });
       if (res && res.members) memberList = res.members;

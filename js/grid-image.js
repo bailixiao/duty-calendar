@@ -104,7 +104,7 @@
             ctx.fillText('—', colX(i) + COL / 2, cy);
             return;
           }
-          const label = (s.leader ? '★' : '') + s.name + (s.accompany ? '(陪同)' : '');
+          const label = (s.leader ? '★' : '') + Fmt.who(s, d) + (s.accompany ? '(陪同)' : '');
           ctx.fillStyle = s.leader ? C.star : C.ink;
           fit(ctx, label, COL - 10, 15, s.leader ? 700 : 400);
           ctx.fillText(label, colX(i) + COL / 2, cy);

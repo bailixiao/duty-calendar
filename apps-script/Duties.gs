@@ -81,12 +81,14 @@ function dutyDetail_(duty, positions, signups) {
   json.today = todayString_();
   json.contact = adminContact_();
   json.days = daysStatus_(duty, positions, signups, datesInRange_(duty['開始日'], duty['結束日']));
+  var nicks = memberNickMap_();
   json.signups = signups.map(function (s) {
     return {
       id: s['報名ID'],
       date: s['日期'],
       positionId: s['了愿項目ID'],
       name: s['姓名'],
+      nick: nickOf_(nicks, s['姓名'], s['佛堂']), // 小名＝第一個別名（名單可以切換顯示，2026/11/30）
       temple: s['佛堂'] || '',
       accompany: s['陪同'] === '是',
       leader: s['組長'] === '是', // 職司表的組長 ★
@@ -101,6 +103,34 @@ function dutyDetail_(duty, positions, signups) {
     json.groupInfo = findGroup_(duty['分組類型'], duty['負責組']);
   }
   return json;
+}
+
+/**
+ * 小名對照（2026/11/30）：名字 → [{ temple, nick }]（成員的第一個別名）。名單可以切換顯示小名或真名。
+ * 同一次請求重複用（getBundle 一次算很多勤務），記在 NICK_MAP_。
+ */
+var NICK_MAP_ = null;
+function memberNickMap_() {
+  if (NICK_MAP_) return NICK_MAP_;
+  var out = {};
+  readTableCached_(SHEETS.MEMBERS).forEach(function (m) {
+    if (!m['姓名'] || m['待確認'] === '是') return;
+    var nick = splitAliases_(m['別名'])[0];
+    if (!nick) return;
+    var n = normalizeName_(m['姓名']);
+    (out[n] = out[n] || []).push({ temple: m['佛堂'] || '', nick: nick });
+  });
+  NICK_MAP_ = out;
+  return out;
+}
+
+/** 這個人的小名：同名好幾位時看佛堂；對不到或沒有小名回空白 */
+function nickOf_(map, name, temple) {
+  var list = map[normalizeName_(name)];
+  if (!list) return '';
+  if (list.length === 1) return list[0].nick;
+  var hit = list.filter(function (x) { return x.temple === (temple || ''); })[0];
+  return hit ? hit.nick : '';
 }
 
 /** 合併顯示：同一天名稱含「合併顯示」文字的項目（例：初一十五班 → 當天的拜香輪值），報名頁放在上面一起看 */
@@ -229,6 +259,7 @@ function dutyToJson_(d, positions) {
     pinned: d['首頁置頂'] === '是', // 首頁上面的大按鈕
     hqShow: d['分壇看得到'] === '是', // 讓宏教分壇看得到（撞期提醒，2026/11/23）
     photoRemind: d['提醒上傳照片'] === '是', // 活動隔天提醒上傳照片（2026/11/24）
+    realName: d['用真名'] === '是', // 名單一律顯示真名（報保險，2026/11/30）
     cancelled: !!d['停課'], // 停課（2026/11/27）：行事曆標停課、不能報名、不算缺人、統計不算
     cancelReason: d['停課'] && d['停課'] !== '是' ? d['停課'] : '',
     hqChange: isHqDuty_(d) ? hqDutyChange_(d) : null, // 分壇改了日期、時間、地點（2026/11/29）：報名頁最上面提醒

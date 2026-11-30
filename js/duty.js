@@ -437,7 +437,7 @@
       const people = d.signups ? d.signups.filter((s) => s.date === date && s.positionId === p.id) : [];
       const row = (s) => `
             <li class="person-row">
-              <span class="person">${s.leader ? '<span class="grid-star" title="組長">★</span>' : ''}${esc(s.name)}${s.leader && d.leaderTitle ? `<span class="tag tag-leader">${esc(d.leaderTitle)}</span>` : ''}${!d.tickets && s.temple && (d.signups || []).some((o) => o !== s && o.name === s.name) ? `<span class="tag">${esc(s.temple)}</span>` : ''}${s.accompany ? '<span class="tag">陪同</span>' : ''}${d.tickets && s.tickets ? `<span class="tag">${s.tickets} 張</span>` : ''}</span>
+              <span class="person">${s.leader ? '<span class="grid-star" title="組長">★</span>' : ''}${esc(Fmt.who(s, d))}${s.leader && d.leaderTitle ? `<span class="tag tag-leader">${esc(d.leaderTitle)}</span>` : ''}${!d.tickets && s.temple && (d.signups || []).some((o) => o !== s && o.name === s.name) ? `<span class="tag">${esc(s.temple)}</span>` : ''}${s.accompany ? '<span class="tag">陪同</span>' : ''}${d.tickets && s.tickets ? `<span class="tag">${s.tickets} 張</span>` : ''}</span>
             </li>`;
       // 登記張數（園遊券）：依佛堂分組，佛堂一行、底下名字和張數、最後佛堂小計
       const ticketList = () => Fmt.ticketGroups(people).map((g) => `
@@ -460,13 +460,22 @@
         </li>`;
     }).join('');
 
-    const leaderNow = d.leaderTitle && d.signups ? d.signups.filter((s) => s.date === date && s.leader).map((s) => s.name) : [];
+    const leaderNow = d.leaderTitle && d.signups ? d.signups.filter((s) => s.date === date && s.leader).map((s) => Fmt.who(s, d)) : [];
     const leaderLine = d.leaderTitle && d.signups ? `<p class="leader-line">★ ${esc(d.leaderTitle)}：${leaderNow.length ? `<strong>${esc([...new Set(leaderNow)].join('、'))}</strong>` : `<span class="muted">還沒有${date > d.today ? '，報名時可以勾選' : ''}</span>`}</p>` : '';
+    // 名字顯示小名或真名（2026/11/30）：有人有小名才出現切換；勾了「名單用真名」的活動一律真名
+    const someone = (d.signups || []).length > 0;
+    const hasNick = !d.realName && (d.signups || []).some((s) => s.nick && s.nick !== s.name);
+    const mode = Fmt.nameMode();
+    const nameBar = d.realName && someone ? '<p class="name-real-note">🪪 這個活動名單用真名（報保險）</p>'
+      : hasNick ? `<div class="name-mode" role="group" aria-label="名單顯示真名或小名"><span>名字顯示</span>${[['real', '真名'], ['nick', '小名']].map(([k, t]) => `<button type="button" class="name-mode-btn${mode === k ? ' is-on' : ''}" data-name-mode="${k}" aria-pressed="${mode === k}">${t}</button>`).join('')}</div>` : '';
+    const xlsx = someone && Api.isAdmin() ? '<button type="button" class="btn btn-block roster-xlsx" data-roster-xlsx>⬇ 匯出報名名單（Excel，有真名和小名）</button>' : '';
     const daily = `
       ${tabs}
+      ${nameBar}
       ${leaderLine}
       <ul class="position-list">${rows}</ul>
       <p class="hint">「陪同」不佔名額。${canChange ? (d.positions.length > 1 ? '要取消、改期或換項目' : '要取消或改期') + '，請到「查我的報名」輸入自己的名字。' : `當天（含）之後不能自己取消或改期，${Fmt.askAdmin()}。`}</p>
+      ${xlsx}
       ${canChange && (d.signups || []).length ? '<a class="btn btn-block roster-mine-link" href="#/mine">🔍 查我的報名（取消／改期' + (d.positions.length > 1 ? '／換項目' : '') + '）</a>' : ''}`;
     el.innerHTML = d.layout === '職司表' ? `
       <h2>職司表</h2>
@@ -485,6 +494,25 @@
       renderRoster();
     }));
     if (d.layout === '職司表') GridPage.bindNotes(el, d);
+    el.querySelectorAll('[data-name-mode]').forEach((btn) => btn.addEventListener('click', () => {
+      Fmt.setNameMode(btn.dataset.nameMode);
+      renderRoster();
+    }));
+    const xb = el.querySelector('[data-roster-xlsx]');
+    if (xb) xb.addEventListener('click', async () => {
+      const label = xb.textContent;
+      xb.disabled = true;
+      xb.textContent = '準備中⋯';
+      try {
+        await App.loadAdmin();
+        await App.exportRoster(d);
+      } catch (err) {
+        alert((err && err.message) || '匯出失敗，請再試一次');
+      } finally {
+        xb.disabled = false;
+        xb.textContent = label;
+      }
+    });
   }
 
   // ---------- 報名表單 ----------

@@ -3282,3 +3282,11 @@ body.has-modal .voice-fab { display: none; }
 .voice-mic.is-think { background: var(--muted); animation: voice-spin 1.6s ease-in-out infinite; }
 @keyframes voice-spin { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(180deg); } }
 .voice-heard { margin: 0 0 6px; color: var(--ink-2); font-size: .95rem; }
+
+/* 名單顯示小名或真名（2026/11/30） */
+.name-mode { display: flex; align-items: center; gap: 6px; margin: 8px 0; font-size: .95rem; color: var(--ink-2); }
+.name-mode > span { margin-right: 4px; }
+.name-mode-btn { min-height: 36px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: inherit; cursor: pointer; }
+.name-mode-btn.is-on { background: var(--ink); color: var(--card); border-color: var(--ink); font-weight: 600; }
+.name-real-note { margin: 8px 0; font-size: .95rem; color: var(--ink-2); }
+.roster-xlsx { margin-top: 8px; }

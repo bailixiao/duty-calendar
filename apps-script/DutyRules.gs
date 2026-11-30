@@ -17,7 +17,7 @@ var DUTY_FIELD_MAP_ = {
   startTime: '開始時間', endTime: '結束時間', location: '地點',
   groupType: '分組類型', group: '負責組', attire: '服裝', description: '說明', deadline: '報名截止日', multi: '可兼任', totalNeed: '共需人數', leaderTitle: '組長職稱', category: '類別', dm: 'DM',
   layout: '版面', stages: '階段', teachers: '師資', merge: '合併顯示',
-  lecturers: '講師', leaders: '帶班', assistants: '助理帶班', pinned: '首頁置頂', hqShow: '分壇看得到', photoRemind: '提醒上傳照片', cancelled: '停課', templePick: '報名選佛堂', tickets: '登記張數', price: '面額', batches: '分批截止日'
+  lecturers: '講師', leaders: '帶班', assistants: '助理帶班', pinned: '首頁置頂', hqShow: '分壇看得到', photoRemind: '提醒上傳照片', realName: '用真名', cancelled: '停課', templePick: '報名選佛堂', tickets: '登記張數', price: '面額', batches: '分批截止日'
 };
 
 // 道務的負責人員欄位（統計「負責人員」用）
@@ -99,6 +99,8 @@ function normalizeDutyInput_(input, ctx) {
   duty['分壇看得到'] = input.hqShow === true || input.hqShow === '是' || input.hqShow === 'true' ? '是' : '';
   // 提醒上傳照片：活動最後一天的隔天早上，推播給有來的人（Album.gs albumRemind_，是／空白，2026/11/24）
   duty['提醒上傳照片'] = input.photoRemind === true || input.photoRemind === '是' || input.photoRemind === 'true' ? '是' : '';
+  // 用真名：名單一律顯示真名，不照各人選的小名（報保險，是／空白，2026/11/30）
+  duty['用真名'] = input.realName === true || input.realName === '是' || input.realName === 'true' ? '是' : '';
   // 停課（2026/11/27）：這一天不上課／活動取消。存「是」或停課原因（最多 40 字）；行事曆標停課、不能報名、不算缺人、統計不算
   var cancelWhy = cleanText_(input.cancelReason || '').slice(0, 40);
   var cancelIn = input.cancelled;
@@ -283,6 +285,7 @@ function mergeBulkInput_(target, targetPositions, sourceOldName, sourceOldPositi
     pinned: target['首頁置頂'] || '', // 首頁置頂照各筆原本的
     hqShow: target['分壇看得到'] || '', // 分壇看得到也照各筆原本的
     photoRemind: target['提醒上傳照片'] || '', // 提醒上傳照片也照各筆原本的
+    realName: target['用真名'] || '', // 名單用真名也照各筆原本的
     cancelled: target['停課'] || '', // 停課每筆各自設定，一起改時不動
     templePick: has('positions') ? src['報名選佛堂'] : target['報名選佛堂'], // 報名選佛堂跟著了愿項目一起改
     tickets: has('positions') ? src['登記張數'] : target['登記張數'], // 登記張數、面額也跟著了愿項目一起改
