@@ -366,7 +366,7 @@
       ${AdminPage.staleNote(stale)}
       ${flash}
       ${pendingList.length ? `<div class="notice pending-banner" role="status"><p>🆕 <strong>有 ${pendingList.length} 位新成員待確認</strong>（報名時自動加入的新名字）</p>${memberState.filter === 'pending' ? '<p class="muted">確認每一位：沒問題按「保留」；要改身分、佛堂、分組按「修改」（存檔就算保留）；其實是名單上的某人（寫法不同）按「合併到⋯」；打錯或不需要的按「刪除」。</p>' : '<button type="button" class="btn btn-primary" data-show-pending>查看待確認的人</button>'}</div>` : ''}
-      ${canEditPeople() ? '<div class="admin-actions"><button type="button" class="btn btn-primary" data-add>＋ 新增成員</button><button type="button" class="btn" data-from-signups>從出勤紀錄加入成員</button><button type="button" class="btn" data-import-members>📋 匯入成員資料</button><button type="button" class="btn" data-same-name>👥 同名的舊紀錄</button><button type="button" class="btn" data-merge-temple>🏠 合併佛堂</button><button type="button" class="btn" data-dups>🔍 找可能重複的成員</button></div>' : ''}
+      ${canEditPeople() ? '<div class="admin-actions"><button type="button" class="btn btn-primary" data-add>＋ 新增成員</button><button type="button" class="btn" data-from-signups>從出勤紀錄加入成員</button><button type="button" class="btn" data-import-members>📋 匯入成員資料</button><button type="button" class="btn" data-same-name>👥 同名的舊紀錄</button><button type="button" class="btn" data-merge-temple>🏠 合併佛堂</button><button type="button" class="btn" data-dups>🔍 找可能重複的成員</button><button type="button" class="btn" data-fill-links>🔗 請' + esc(window.SITE.temple) + '幫忙填資料</button></div>' : ''}
       <div class="list-filter">
         <select class="input" data-filter aria-label="狀態">
           ${pendingList.length ? `<option value="pending"${memberState.filter === 'pending' ? ' selected' : ''}>🆕 待確認（${pendingList.length}）</option>` : ''}
@@ -511,6 +511,7 @@
       body.querySelector('[data-import-members]').addEventListener('click', () => importMembers(guard, reload));
       body.querySelector('[data-same-name]').addEventListener('click', () => sameNameSignups(guard));
       body.querySelector('[data-merge-temple]').addEventListener('click', () => mergeTemple(data.members, guard, reload));
+      body.querySelector('[data-fill-links]').addEventListener('click', () => fillLinks(guard, reload)); // 佛堂填寫連結（2026/11/30 從道二代頁搬來）
       body.querySelector('[data-dups]').addEventListener('click', () => findDups(data, guard, reload));
     }
     rows.addEventListener('click', (ev) => {
@@ -1097,7 +1098,7 @@
         <select class="input" data-yf-stage aria-label="學齡"><option value="">全部學齡</option>${Family.STAGES.map((s) => `<option${youthState.stage === s ? ' selected' : ''}>${s}</option>`).join('')}<option value="adult"${youthState.stage === 'adult' ? ' selected' : ''}>成年／沒填年齡</option></select>
         <input class="input" type="search" data-yf-q placeholder="搜尋姓名、父母、${esc(window.SITE.temple)}、學校、興趣" value="${esc(youthState.q)}">
       </div>
-      <div class="admin-actions"><button type="button" class="btn" data-yf-xlsx>⬇ 匯出 Excel</button>${canEdit ? `<button type="button" class="btn" data-yf-fill>🔗 請${esc(window.SITE.temple)}幫忙填</button>` : ''}</div>
+      <div class="admin-actions"><button type="button" class="btn" data-yf-xlsx>⬇ 匯出 Excel</button></div>
       <div data-yrows></div>`;
     flash = '';
     const pick = () => {
@@ -1136,8 +1137,6 @@
       const r = rows.find((x) => String(x.m.row) === b.dataset.yrow);
       if (r && canEdit) editFamily(r, guard, reload);
     });
-    const fillBtn = body.querySelector('[data-yf-fill]');
-    if (fillBtn) fillBtn.addEventListener('click', () => fillLinks(guard, reload));
     body.querySelector('[data-yf-xlsx]').addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       btn.disabled = true;
