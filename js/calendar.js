@@ -368,12 +368,17 @@
     prefetchNeighbor(state.anchor);
   }
 
-  /** 首頁上面的大按鈕：後台勾「放到首頁」、還沒結束的勤務或活動（2026/10/26） */
+  /**
+   * 首頁上面的大按鈕：後台勾「放到首頁」、還沒結束的勤務或活動（2026/10/26）。
+   * 2026/12/1：看所有已經載入的年份（不只畫面這一段），年底時明年的也會出現（明年的資料在 10 月起背景先載入，載好再重畫）。
+   */
   function renderPins(data) {
     const box = document.getElementById('home-pins');
     if (!box) return;
     const seen = new Set();
-    const pins = data.duties.filter((d) => d.pinned && (d.end || d.start) >= state.today && !seen.has(d.id) && seen.add(d.id))
+    const all = (data ? data.duties : []).slice();
+    windows.forEach((e) => { if (e.data) all.push(...e.data.duties); });
+    const pins = all.filter((d) => d.pinned && (d.end || d.start) >= state.today && !seen.has(d.id) && seen.add(d.id))
       .sort((a, b) => a.start.localeCompare(b.start));
     box.hidden = !pins.length;
     box.innerHTML = pins.map((d) => {
@@ -441,7 +446,8 @@
     const next = month >= 10 ? year + 1 : month <= 2 ? year - 1 : null;
     if (next === null || (windows.get(next) && windows.get(next).fresh)) return;
     const entry = ensureWindow(next);
-    if (entry.promise) entry.promise.catch(() => { /* 背景預先載入失敗無妨，用到時會再試 */ });
+    if (entry.data) renderPins(null); // 手機裡存著的明年資料：首頁釘選先補上
+    if (entry.promise) entry.promise.then(() => renderPins(null), () => { /* 背景預先載入失敗無妨，用到時會再試 */ });
   }
 
   function readStoredEvents(year) {
