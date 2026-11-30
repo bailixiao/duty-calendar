@@ -71,7 +71,26 @@
     return info; // 用成員物件查（同名不同佛堂才不會混在一起）
   }
 
-  const api = { schoolStage, generations, STAGES, IN_DAO, MAX_AGE };
+  // ---------- 生日（2026/11/23）：後台和佛堂填寫頁（js/family-fill.js）共用 ----------
+  const thisYear = () => new Date().getFullYear();
+  /** 「1965/3/7」「民國54/3/7」「1965年3月7日」「54」「1965」→ { year, md } ；空白 { year: '' }；看不懂 null（和 People.gs birthInput_ 一樣） */
+  function parseBirthText(v) {
+    const t = String(v || '').replace(/\s/g, '').replace(/^民國/, '').replace(/[年月]/g, '/').replace(/[日號号]$/, '').replace(/\/$/, '');
+    if (!t) return { year: '', md: '' };
+    const m = t.match(/^(\d{2,4})(?:[./\-](\d{1,2})[./\-](\d{1,2}))?$/);
+    if (!m) return null;
+    let y = Number(m[1]);
+    if (m[1].length < 4) y += 1911;
+    if (y <= 1900 || y > thisYear()) return null;
+    if (!m[2]) return { year: y, md: '' };
+    const mo = Number(m[2]), d = Number(m[3]);
+    if (mo < 1 || mo > 12 || d < 1 || d > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]) return null;
+    return { year: y, md: String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0') };
+  }
+  /** 成員的生日顯示成輸入框的字：「2018/3/7」或只有年「2018」 */
+  const birthText = (m) => (m && m.birthYear ? m.birthYear + (m.birthday ? '/' + Number(m.birthday.slice(0, 2)) + '/' + Number(m.birthday.slice(3)) : '') : '');
+
+  const api = { schoolStage, generations, parseBirth: parseBirthText, birthText, STAGES, IN_DAO, MAX_AGE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Family = api;
 })(typeof window !== 'undefined' ? window : globalThis);

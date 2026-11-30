@@ -7,6 +7,7 @@
 //   #/help、#/help/<問題ID>、#/help?c=分類   常見問題（見 help.js）
 //   #/rollcall/<勤務ID>?date=…   當天點名（見 rollcall.js）
 //   #/report/<勤務ID>?date=…     活動回報（見 activity-report.js）
+//   #/fill/<代碼>                佛堂填寫連結：幫忙補成員資料（見 family-fill.js）
 //   #/admin…                 管理後台（見 admin.js）
 //   #/setup/<代碼>            分區的開通連結：設定總管理者密碼（見 region-setup.js）
 (function () {
@@ -95,6 +96,12 @@
     if (rc) {
       show('rollcall');
       RollcallPage.show(decodeURIComponent(rc[1]), rc[2]);
+      return;
+    }
+    const ff = location.hash.match(/^#\/fill\/([0-9a-f]+)/i);
+    if (ff) {
+      show('fill');
+      FamilyFillPage.show(ff[1]);
       return;
     }
     const rp = location.hash.match(/^#\/report\/([^?]+)\?date=(\d{4}-\d{2}-\d{2})/);
@@ -286,6 +293,7 @@
     views.help = document.getElementById('view-help');
     views.rollcall = document.getElementById('view-rollcall');
     views.report = document.getElementById('view-report');
+    views.fill = document.getElementById('view-fill');
     views.setup = document.getElementById('view-setup');
     CalendarPage.init();
     // 這台登入過後台：網頁開好後在背景先把後台的程式下載好，按「管理」時不用等

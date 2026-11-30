@@ -240,6 +240,10 @@
     reportGet: (p) => post(Object.assign({ action: 'reportGet' }, p)),
     reportSave: (p) => post(Object.assign({ action: 'reportSave' }, p)),
     reportUpload: (p) => post(Object.assign({ action: 'reportUpload' }, p)),
+    // 佛堂填寫連結（2026/11/30，js/family-fill.js）
+    familyFillGet: (p) => post(Object.assign({ action: 'familyFillGet' }, p)),
+    familyFillSave: (p) => post(Object.assign({ action: 'familyFillSave' }, p)),
+    familyFillPhoto: (kind, p) => post(Object.assign({ action: { upload: 'familyFillPhotoUpload', delete: 'familyFillPhotoDelete', cover: 'familyFillPhotoCover' }[kind] }, p)),
     // 📸 活動相簿（2026/11/23）
     album: (dutyId) => get('album', { dutyId }),
     albumUpload: (p) => post(Object.assign({ action: 'albumUpload' }, p)),

@@ -244,12 +244,13 @@ function renameParentRefs_(rows, oldName, newName) {
  * body = { row, original, parents?, school?, interest?, age?, birth?, note?（備註）, aliases?（別名，「、」分開） }
  * 2026/11/23：教育統計點名字也用這個，多了備註、別名。
  */
-function adminSetFamily_(body) {
+function adminSetFamily_(body, scope) { // scope＝{ temple, via }：佛堂填寫連結（FamilyFill.gs）只能改那個佛堂的人、不回傳成員名單
   if (body.age !== undefined && body.age !== '' && birthYearOf_(body.age) === null) throw new ApiError_('VALIDATION', '年齡請填 0～120 的數字');
   if (body.birth !== undefined && birthInput_(body.birth) === null) throw new ApiError_('VALIDATION', '生日請填 1965/3/7、民國 54/3/7，或只填出生年 1965');
   return withSignupLock_(function () {
     var rows = readTable_(SHEETS.MEMBERS);
     var row = findRowChecked_(rows, body.row, '姓名', body.original, '成員');
+    if (scope && !familyFillMember_(row, scope.temple)) throw new ApiError_('FORBIDDEN', '這位不在這個連結的名單上');
     var name = normalizeName_(row['姓名']);
     var ch = familyValues_(body, name);
     if (body.age !== undefined) ch['出生年'] = body.age === '' ? '' : birthYearOf_(body.age);
@@ -267,12 +268,12 @@ function adminSetFamily_(body) {
       var unknown = splitAliases_(ch['父母']).filter(function (p) { return !names[p]; });
       if (unknown.length) throw new ApiError_('VALIDATION', '父母要是成員名單上的人：' + unknown.join('、') + ' 不在名單上，請先新增成員');
     }
-    if (!Object.keys(ch).length) return { members: adminMembers_().members };
+    if (!Object.keys(ch).length) return scope ? {} : { members: adminMembers_().members };
     updateRow_(SHEETS.MEMBERS, row, ch);
-    writeDutyLog_('成員', '家庭資料｜' + name + (ch['父母'] !== undefined ? ' 父母：' + (ch['父母'] || '（空白）') : '') + (ch['學校'] !== undefined ? ' 學校：' + (ch['學校'] || '（空白）') : '') + (ch['興趣'] !== undefined ? ' 更新興趣' : '') + (ch['備註'] !== undefined ? ' 更新備註' : '') + (ch['別名'] !== undefined ? ' 別名：' + (ch['別名'] || '（空白）') : '') + (ch['出生年'] !== undefined ? ' 生日：' + (ch['出生年'] ? ch['出生年'] + (ch['生日'] ? '/' + ch['生日'].replace('-', '/') : '') : '（清掉）') : ''));
+    writeDutyLog_('成員', '家庭資料' + (scope ? '（' + scope.via + '）' : '') + '｜' + name + (ch['父母'] !== undefined ? ' 父母：' + (ch['父母'] || '（空白）') : '') + (ch['學校'] !== undefined ? ' 學校：' + (ch['學校'] || '（空白）') : '') + (ch['興趣'] !== undefined ? ' 更新興趣' : '') + (ch['備註'] !== undefined ? ' 更新備註' : '') + (ch['別名'] !== undefined ? ' 別名：' + (ch['別名'] || '（空白）') : '') + (ch['出生年'] !== undefined ? ' 生日：' + (ch['出生年'] ? ch['出生年'] + (ch['生日'] ? '/' + ch['生日'].replace('-', '/') : '') : '（清掉）') : ''));
     SpreadsheetApp.flush();
     invalidateTable_(SHEETS.MEMBERS);
-    return { members: adminMembers_().members };
+    return scope ? {} : { members: adminMembers_().members };
   });
 }
 

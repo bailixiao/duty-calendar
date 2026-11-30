@@ -284,3 +284,37 @@ test('成員照片（2026/11/30）：上傳、設大頭照、刪除（檔案也�
   const sug = await call('GET', { action: 'searchMembers', q: '測試照片甲' });
   assert.ok(!JSON.stringify(sug).includes(p2.file));
 });
+
+test('佛堂填寫連結的照片（2026/11/30）：拿連結的人能傳、設大頭照、刪；別的佛堂、關掉的連結不行', async () => {
+  const { store, call } = await setup();
+  const token = (await call('POST', { action: 'adminLogin', password: 'test-pass' })).data.token;
+  await call('POST', { action: 'adminSaveMember', token, member: { name: '測試填照甲', identity: '道親', temple: '測試甲佛堂' } });
+  await call('POST', { action: 'adminSaveMember', token, member: { name: '測試填照乙', identity: '道親', temple: '測試乙佛堂' } });
+  const link = (await call('POST', { action: 'adminFillLinkCreate', token, temple: '測試甲佛堂', days: 7 })).data.token;
+  const ms = (await call('POST', { action: 'familyFillGet', token: link })).data.members;
+  const m = ms.find((x) => x.name === '測試填照甲');
+  const jpg = Buffer.from('fake-jpeg').toString('base64');
+  const up = (who) => call('POST', { action: 'familyFillPhotoUpload', token: link, row: who.row, original: who.name, mime: 'image/jpeg', data: jpg, thumb: jpg });
+  const a = await up(m);
+  assert.equal(a.ok, true, JSON.stringify(a.error));
+  const b = await up(m);
+  assert.equal(b.data.photos.length, 2);
+  assert.ok(!b.data.members, '不回傳整份成員名單');
+  const [p1, p2] = b.data.photos;
+  const cv = await call('POST', { action: 'familyFillPhotoCover', token: link, row: m.row, original: m.name, file: p2.file });
+  assert.deepEqual(cv.data.photos.map((p) => p.file), [p2.file, p1.file]);
+  const del = await call('POST', { action: 'familyFillPhotoDelete', token: link, row: m.row, original: m.name, file: p1.file });
+  assert.deepEqual(del.data.photos.map((p) => p.file), [p2.file]);
+  assert.equal(store.getFile(p1.file), null);
+  // 後台看得到
+  const adm = (await call('POST', { action: 'adminMembers', token })).data.members.find((x) => x.name === '測試填照甲');
+  assert.deepEqual(adm.photos.map((p) => p.file), [p2.file]);
+  // 別的佛堂的人：擋，檔案不留
+  const other = (await call('POST', { action: 'adminMembers', token })).data.members.find((x) => x.name === '測試填照乙');
+  const before = Object.keys(store.files || {}).length;
+  assert.equal((await up(other)).error.code, 'FORBIDDEN');
+  if (store.files) assert.equal(Object.keys(store.files).length, before);
+  // 關掉以後不能傳
+  await call('POST', { action: 'adminFillLinkClose', token, link });
+  assert.equal((await up(m)).error.code, 'FORBIDDEN');
+});

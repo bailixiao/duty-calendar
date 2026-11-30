@@ -79,6 +79,8 @@ function doPost(e) {
       case 'reportGet': return reportGet_(body);
       case 'reportSave': return reportSave_(body);
       case 'albumLink': return albumAddLink_(body);
+      case 'familyFillGet': return familyFillGet_(body); // 佛堂填寫連結（FamilyFill.gs，有自己的次數限制）
+      case 'familyFillSave': return familyFillSave_(body);
       case 'pushSubscribe': return pushSubscribe_(body);
       case 'pushUnsubscribe': return pushUnsubscribe_(body);
       case 'pushTest': return pushTest_(body);

@@ -207,6 +207,37 @@ export function createApp(store, opts) {
     return gs.adminMemberPhotoCover_(body);
   };
 
+  // 佛堂填寫連結（2026/11/30，apps-script/FamilyFill.gs）：拿連結的人也能補那個佛堂成員的照片
+  special.familyFillPhotoUpload = (body) => {
+    const c = gs.familyFillCheck_(body);
+    if (String(body.mime || 'image/jpeg') !== 'image/jpeg') throw new gs.ApiError_('BAD_REQUEST', '只能上傳照片');
+    const take = (b64, max, label) => {
+      const bytes = Uint8Array.from(Buffer.from(String(b64 || ''), 'base64'));
+      if (!bytes.length) throw new gs.ApiError_('BAD_REQUEST', label + '是空的');
+      if (bytes.length > max) throw new gs.ApiError_('BAD_REQUEST', label + '太大了，請再試一次');
+      return bytes;
+    };
+    const big = take(body.data, 2 * 1024 * 1024, '照片');
+    const small = take(body.thumb, 300 * 1024, '縮圖');
+    const id = 'F-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+    const tid = 'F-' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
+    store.putFile(id, 'image/jpeg', 'member', big);
+    store.putFile(tid, 'image/jpeg', 'member-thumb', small);
+    try {
+      return gs.adminMemberPhotoAdd_({ row: body.row, original: body.original, file: id, thumb: tid }, c.scope);
+    } catch (e) { store.deleteFile(id); store.deleteFile(tid); throw e; }
+  };
+  special.familyFillPhotoDelete = (body) => {
+    const c = gs.familyFillCheck_(body);
+    const res = gs.adminMemberPhotoDelete_(body, c.scope);
+    res.files.forEach((f) => store.deleteFile(f));
+    return { photos: res.photos };
+  };
+  special.familyFillPhotoCover = (body) => {
+    const c = gs.familyFillCheck_(body);
+    return gs.adminMemberPhotoCover_(body, c.scope);
+  };
+
   // ---------- 分區 ②：開通連結、區設定 ----------
   let curRegion = 'main'; // 這次請求是哪一區（handle 開頭設定）
   const SETUP_DAYS = 7;
@@ -469,7 +500,7 @@ export function createApp(store, opts) {
     let body = null;
     try { body = JSON.parse(text || '{}'); } catch (e) { /* 交給 doPost 回錯誤 */ }
     const action = body && body.action;
-    if ((action === 'repairUpload' || action === 'reportUpload' || action === 'albumUpload' || action === 'feedbackUpload' || action === 'voiceAsk') && body) { // 帶上網路位址的雜湊（防止亂報名計數）
+    if ((action === 'repairUpload' || action === 'reportUpload' || action === 'albumUpload' || action === 'feedbackUpload' || action === 'voiceAsk' || /^familyFillPhoto/.test(action)) && body) { // 帶上網路位址的雜湊（防止亂報名計數）
       const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || '';
       if (ip) body._client = createHash('sha256').update('dc|' + ip).digest('hex').slice(0, 16);
     }

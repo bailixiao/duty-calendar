@@ -1022,21 +1022,8 @@
   /** 編輯成員的「家人」區：依現在填的年齡、父母，算學齡、第幾代，列出子女 */
   // ---------- 生日（2026/11/23）：填生日（或只填出生年）自動算年齡 ----------
   const thisYear = () => new Date().getFullYear();
-  /** 「1965/3/7」「民國54/3/7」「1965年3月7日」「54」「1965」→ { year, md } ；空白 { year: '' }；看不懂 null（和 People.gs birthInput_ 一樣） */
-  function parseBirthText(v) {
-    const t = String(v || '').replace(/\s/g, '').replace(/^民國/, '').replace(/[年月]/g, '/').replace(/[日號号]$/, '').replace(/\/$/, '');
-    if (!t) return { year: '', md: '' };
-    const m = t.match(/^(\d{2,4})(?:[./\-](\d{1,2})[./\-](\d{1,2}))?$/);
-    if (!m) return null;
-    let y = Number(m[1]);
-    if (m[1].length < 4) y += 1911;
-    if (y <= 1900 || y > thisYear()) return null;
-    if (!m[2]) return { year: y, md: '' };
-    const mo = Number(m[2]), d = Number(m[3]);
-    if (mo < 1 || mo > 12 || d < 1 || d > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]) return null;
-    return { year: y, md: String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0') };
-  }
-  const birthText = (m) => (m && m.birthYear ? m.birthYear + (m.birthday ? '/' + Number(m.birthday.slice(0, 2)) + '/' + Number(m.birthday.slice(3)) : '') : '');
+  const parseBirthText = Family.parseBirth; // 家人們的佛堂填寫頁也要用，放在 family.js（2026/11/30）
+  const birthText = Family.birthText;
   const ageFromBirth = (v) => { const b = parseBirthText(v); return b && b.year ? String(thisYear() - b.year) : ''; };
   function birthField(m) {
     return `<label class="form-row"><span>生日（選填；只知道出生年就填年，年齡會自動算）</span><input class="input" name="birth" maxlength="16" value="${esc(birthText(m))}" placeholder="例：1965/3/7、民國54/3/7，或只填 1965"></label>
@@ -1110,7 +1097,7 @@
         <select class="input" data-yf-stage aria-label="學齡"><option value="">全部學齡</option>${Family.STAGES.map((s) => `<option${youthState.stage === s ? ' selected' : ''}>${s}</option>`).join('')}<option value="adult"${youthState.stage === 'adult' ? ' selected' : ''}>成年／沒填年齡</option></select>
         <input class="input" type="search" data-yf-q placeholder="搜尋姓名、父母、${esc(window.SITE.temple)}、學校、興趣" value="${esc(youthState.q)}">
       </div>
-      <div class="admin-actions"><button type="button" class="btn" data-yf-xlsx>⬇ 匯出 Excel</button></div>
+      <div class="admin-actions"><button type="button" class="btn" data-yf-xlsx>⬇ 匯出 Excel</button>${canEdit ? `<button type="button" class="btn" data-yf-fill>🔗 請${esc(window.SITE.temple)}幫忙填</button>` : ''}</div>
       <div data-yrows></div>`;
     flash = '';
     const pick = () => {
@@ -1149,6 +1136,8 @@
       const r = rows.find((x) => String(x.m.row) === b.dataset.yrow);
       if (r && canEdit) editFamily(r, guard, reload);
     });
+    const fillBtn = body.querySelector('[data-yf-fill]');
+    if (fillBtn) fillBtn.addEventListener('click', () => fillLinks(guard, reload));
     body.querySelector('[data-yf-xlsx]').addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
       btn.disabled = true;
@@ -1163,6 +1152,73 @@
       } catch (e) { alert(e.message || '匯出失敗'); }
       btn.disabled = false;
     });
+  }
+
+  // ---------- 🔗 佛堂填寫連結（2026/11/30，apps-script/FamilyFill.gs、js/family-fill.js） ----------
+  const fillUrl = (token) => location.origin + location.pathname + '#/fill/' + token;
+
+  /** 產生、複製、關掉各佛堂的填寫連結 */
+  async function fillLinks(guard, reload) {
+    const T = window.SITE.temple;
+    const mod = Modal.open(`<h2 class="modal-title">🔗 請${esc(T)}幫忙填資料</h2><div data-fl><p class="panel-empty">載入中⋯</p></div>
+      <div class="modal-actions"><button type="button" class="btn btn-block" data-close>返回</button></div>`);
+    const box = mod.el.querySelector('[data-fl]');
+    mod.el.querySelector('[data-close]').addEventListener('click', () => { mod.close(); reload(); });
+    let made = '';
+    const draw = (data, err) => {
+      box.innerHTML = `
+        <p class="hint">選${esc(T)}產生一個連結，傳到那個${esc(T)}的群組。大家打開連結<strong>不用登入</strong>，只看得到那個${esc(T)}的成員，可以補父母、生日、學校、興趣、別名、備註、照片（不能改姓名、身分，也不能新增、刪除成員；看不到電話）。改了什麼都記在操作紀錄。用完了可以按「關掉」。</p>
+        <form class="fill-new" novalidate>
+          <label class="form-row"><span>${esc(T)}</span><select class="input" name="temple"><option value="">請選擇</option>${data.temples.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>
+          <label class="form-row"><span>可以用幾天</span><select class="input" name="days">${data.days.map((n) => `<option value="${n}"${n === 14 ? ' selected' : ''}>${n} 天</option>`).join('')}</select></label>
+          ${err ? `<p class="form-error">${esc(err)}</p>` : ''}
+          <button type="submit" class="btn btn-primary btn-block">產生連結</button>
+        </form>
+        ${data.links.length ? `<h3>已經產生的連結</h3><ul class="fill-links">${data.links.map((l) => `
+          <li class="fill-link${l.open ? '' : ' is-off'}${l.token === made ? ' is-new' : ''}">
+            <strong>${esc(l.temple)}</strong>
+            <span class="muted">${l.open ? `到 ${esc(Fmt.rocDate(l.until))}` : l.closed ? '已關掉' : '已過期'}・填了 ${l.saves} 次${l.by ? '・' + esc(l.by) + ' 產生' : ''}</span>
+            ${l.open ? `<input class="input fill-link-url" readonly value="${esc(fillUrl(l.token))}" aria-label="連結">
+            <span class="fill-link-btns">
+              <button type="button" class="btn btn-small" data-copy="${esc(l.token)}" data-temple="${esc(l.temple)}">📋 複製</button>
+              ${navigator.share ? `<button type="button" class="btn btn-small" data-share="${esc(l.token)}" data-temple="${esc(l.temple)}">📤 分享</button>` : ''}
+              <button type="button" class="btn btn-small btn-quiet-danger" data-off="${esc(l.token)}" data-temple="${esc(l.temple)}">關掉</button>
+            </span>` : ''}
+          </li>`).join('')}</ul>` : ''}`;
+      const msg = (t) => `請幫忙補${t}成員的資料（父母、生日、學校、照片），點連結就能填，不用登入，感恩 🙏`;
+      box.querySelector('form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const f = ev.currentTarget;
+        if (!f.elements.temple.value) { draw(data, '請選' + T); return; }
+        Busy.show('產生中⋯');
+        try {
+          const res = await Api.admin('adminFillLinkCreate', { temple: f.elements.temple.value, days: Number(f.elements.days.value) });
+          made = res.token;
+          Busy.hide();
+          draw(res);
+        } catch (e) {
+          Busy.hide();
+          if (e.code === 'UNAUTHORIZED') { mod.close(); guard(e); return; }
+          draw(data, e.message);
+        }
+      });
+      box.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+        const text = msg(b.dataset.temple) + '\n' + fillUrl(b.dataset.copy);
+        try { await navigator.clipboard.writeText(text); b.textContent = '✅ 已複製'; } catch (e) { const i = b.closest('li').querySelector('input'); i.select(); b.textContent = '請長按連結複製'; }
+      }));
+      box.querySelectorAll('[data-share]').forEach((b) => b.addEventListener('click', () => {
+        navigator.share({ title: b.dataset.temple + ' 幫忙填資料', text: msg(b.dataset.temple), url: fillUrl(b.dataset.share) }).catch(() => {});
+      }));
+      box.querySelectorAll('[data-off]').forEach((b) => b.addEventListener('click', async () => {
+        if (!(await Confirm.open({ title: '確定要關掉這個連結嗎？', rows: [[T, b.dataset.temple]], confirmText: '關掉', danger: true, note: '關掉後，拿到連結的人就不能再填了。要再請大家填，產生一個新的連結。' }))) return;
+        Busy.show('處理中⋯');
+        try { const res = await Api.admin('adminFillLinkClose', { link: b.dataset.off }); Busy.hide(); draw(res); } catch (e) { Busy.hide(); if (e.code === 'UNAUTHORIZED') { mod.close(); guard(e); return; } draw(data, e.message); }
+      }));
+    };
+    try { draw(await Api.admin('adminFillLinks', {})); } catch (e) {
+      if (e.code === 'UNAUTHORIZED') { mod.close(); guard(e); return; }
+      box.innerHTML = `<p class="form-error">${esc(e.message || '讀取失敗')}</p>`;
+    }
   }
 
   /** 道二代頁點一位：只改父母、年齡、學校、興趣（adminSetFamily） */

@@ -764,8 +764,22 @@
 ## 2026/11/30 成員照片（大頭照、生活照，只有後台看得到）
 
 - **存哪裡**：照片檔案照活動相簿的方式存在 Cloudflare（worker files 表，大圖長邊 1600px＋縮圖 400px 的 JPEG，瀏覽器先縮好）。「成員」分頁最後新增「照片」欄，存 JSON：`[{ f: 大圖代號, t: 縮圖代號, at: 時間 }]`，**第一張＝大頭照**。一個人最多 6 張。照片檔案不進每週備份、不同步到 Google（Google 試算表只有代號）。
-- **誰看得到**：只有後台。成員清單（adminMembers，memberToJson_ 多 `photos: [{ file, thumb }]`）只透過管理 API 回傳；家人們的頁面、報名名單、名字提示都不會有照片。檔案網址（action=file&id=…）的代號是隨機的 20 碼，只有後台拿得到。
+- **誰看得到**：只有後台（2026/11/30 起，拿到「佛堂填寫連結」的人也看得到、也能上傳那個佛堂成員的照片，見下一節）。成員清單（adminMembers，memberToJson_ 多 `photos: [{ file, thumb }]`）只透過管理 API 回傳；家人們的頁面、報名名單、名字提示都不會有照片。檔案網址（action=file&id=…）的代號是隨機的 20 碼，只有後台拿得到。
 - **誰可以上傳、刪除**：能改成員的帳號（總管理者、道務、教育；唯讀、勤務帳號只能看）。
   - worker special：`adminMemberPhotoUpload { row, original, data, thumb }`（存兩個檔案再記到成員；超過 6 張、找不到成員就把檔案刪掉）、`adminMemberPhotoDelete { row, original, file }`（成員那一筆拿掉，檔案也刪）、`adminMemberPhotoCover { row, original, file }`（移到第一張＝設成大頭照）。都回傳 `{ members }`。apps-script/MemberPhoto.gs 記成員、檢查權限（memberPhotoAuth_）、寫操作紀錄。
 - **畫面**（js/member-photos.js）：「編輯成員」和教育統計／道二代點名字的視窗最上面有「📷 照片」區：縮圖一排，第一張標「大頭照」；「📷 加照片」可以一次選好幾張（一張一張傳、顯示進度）；點縮圖看大圖，可以「⭐ 設成大頭照」「🗑 刪除這張」。照片一傳就存好，不用按存檔。成員清單每一位前面有圓形大頭照（沒有照片就不顯示）。
 - 合併成同一人：另一位的照片接在後面。刪除成員：照片檔案留著（操作紀錄可以還原）。
+
+## 2026/11/30 佛堂填寫連結（請各佛堂幫忙補成員資料）
+
+- **目的**：道二代、學齡要靠父母、生日、學校才算得出來，一個人補太慢。管理者按佛堂產生連結，傳到佛堂群組，大家幫忙填。
+- **產生**：👥 人員 →「👨‍👩‍👧 道二代」→「🔗 請佛堂幫忙填」（能改成員的帳號：總管理者、道務、教育）。選佛堂（templeList_）和期限（3／7／14／30 天，預設 14），按「產生連結」。同一個佛堂可以有好幾個連結。清單列出每個連結：佛堂、到哪一天（或已關掉、已過期）、填了幾次、誰產生的；有效的有「📋 複製」（連結＋一句請託的話）、「📤 分享」（手機分享）、「關掉」（確認後馬上不能用）。
+  - 後台 API：`adminFillLinks`、`adminFillLinkCreate { temple, days }`（回 token）、`adminFillLinkClose { link }`（PEOPLE_EDIT_ACTIONS）。
+  - 存在指令碼屬性 `FAMILY_FILL_LINKS`：`{ 代碼（32 碼）: { temple, until, at, by, saves, closed } }`；過期或關掉超過 30 天的自動清掉。
+- **填寫頁** `#/fill/<代碼>`（js/family-fill.js，不用登入）：標題「📝 幫忙填資料・某某佛堂」，說明到哪一天、只有管理者和拿到連結的人看得到。名單只有那個佛堂啟用中、不是待確認的成員；每位標學齡、年齡、「缺：生日／父母／學校」（沒生日都算缺；學齡中沒填父母算缺；國小以上沒填學校算缺），沒缺的標「✔ 填好了」。篩選：還沒填完的（預設）、小朋友學生、全部；搜尋姓名、父母、學校、別名；依學齡排。
+  - 點一位打開視窗：📷 照片（同 MemberPhotos，一傳就存好）、父母（MemberSuggest 多選）、生日（同後台的寫法，下面即時寫幾年生、幾歲、學齡）、學校、興趣其他、別名、備註，按「存檔」。
+  - **不能**改姓名、身分、佛堂，不能新增、刪除成員。不回傳電話、成全紀錄。
+  - API：`familyFillGet { token }`、`familyFillSave { token, row, original, parents, birth, school, interest, note, aliases }`（用 adminSetFamily_ 加 scope：成員要是那個佛堂的；父母要在成員名單上；別名不能跟別人重複）、worker special `familyFillPhotoUpload／Delete／Cover`（MemberPhoto.gs 加 scope，只回這位的照片）。
+  - 檢查（FamilyFill.gs familyFillCheck_）：連結不存在（錯 10 次鎖 10 分鐘）、已關掉、過期都擋；同一個網路 10 分鐘最多 300 次。
+  - 操作紀錄寫「家庭資料（佛堂填寫連結・某某佛堂）｜姓名 …」「照片（佛堂填寫連結・某某佛堂）｜…」；產生、關掉也記。
+- js/member-photos.js 改成立刻載入（填寫頁也要用），`mount` 多 `{ edit, call(kind, payload) }`；生日的解析（Family.parseBirth、Family.birthText）搬到 js/family.js 共用。

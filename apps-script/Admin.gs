@@ -365,6 +365,9 @@ function adminRun_(body) {
     case 'adminRepairs': return adminRepairs_(body);
     case 'adminSetMemberExtra': return adminSetMemberExtra_(body);
     case 'adminSetFamily': return adminSetFamily_(body);
+    case 'adminFillLinks': return adminFillLinks_(body);
+    case 'adminFillLinkCreate': return adminFillLinkCreate_(body);
+    case 'adminFillLinkClose': return adminFillLinkClose_(body);
     case 'adminHqInbox': return adminHqInbox_();
     case 'adminHqSeen': return adminHqSeen_(body);
     case 'adminHqPublish': return adminHqPublish_(body);
