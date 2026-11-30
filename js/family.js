@@ -90,7 +90,26 @@
   /** 成員的生日顯示成輸入框的字：「2018/3/7」或只有年「2018」 */
   const birthText = (m) => (m && m.birthYear ? m.birthYear + (m.birthday ? '/' + Number(m.birthday.slice(0, 2)) + '/' + Number(m.birthday.slice(3)) : '') : '');
 
-  const api = { schoolStage, generations, parseBirth: parseBirthText, birthText, STAGES, IN_DAO, MAX_AGE };
+  /** 學生（國小～大學的年紀）：成員頁「學生沒填學校」、佛堂填寫頁都用這個 */
+  function isStudent(birthYear, today) {
+    const st = schoolStage(birthYear, today);
+    return !!st && ['國小', '國中', '高中', '大學'].indexOf(st.stage) !== -1;
+  }
+
+  /**
+   * 成員還缺的資料（和成員頁「資料」選單一樣，2026/11/30）：沒填生日（出生年）、沒填身分、學生沒填學校；
+   * 沒填佛堂另外算（佛堂填寫頁的人都有佛堂）。生日沒填月日是選填，optional＝true，不算進「缺」。
+   */
+  function missingOf(m, today) {
+    const out = [];
+    if (!m.birthYear) out.push({ key: 'age', label: '生日' });
+    if (!m.identity) out.push({ key: 'identity', label: '身分' });
+    if (isStudent(m.birthYear, today) && !String(m.school || '').trim()) out.push({ key: 'school', label: '學校' });
+    if (m.birthYear && !m.birthday) out.push({ key: 'birthday', label: '生日月日', optional: true });
+    return out;
+  }
+
+  const api = { schoolStage, isStudent, missingOf, generations, parseBirth: parseBirthText, birthText, STAGES, IN_DAO, MAX_AGE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Family = api;
 })(typeof window !== 'undefined' ? window : globalThis);

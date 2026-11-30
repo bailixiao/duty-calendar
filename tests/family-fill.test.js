@@ -45,8 +45,17 @@ test('佛堂填寫連結：產生、打開只看到那個佛堂、能補父母�
   const other = call('adminMembers').data.members.find((m) => m.name === '測試別堂');
   const no = env.post({ action: 'familyFillSave', token: t, row: other.row, original: other.name, school: '測試學校' });
   assert.equal(no.error.code, 'FORBIDDEN');
+  // 身分沒填的可以選；已經有身分的不能改
+  call('adminSaveMember', { member: { name: '測試沒身分', temple: '測試甲佛堂' } });
+  const nob = env.post({ action: 'familyFillGet', token: t }).data.members.find((m) => m.name === '測試沒身分');
+  assert.equal(nob.identity, '');
+  const setId = env.post({ action: 'familyFillSave', token: t, row: nob.row, original: nob.name, identity: '道親' });
+  assert.equal(setId.ok, true, JSON.stringify(setId.error));
+  assert.equal(setId.data.members.find((m) => m.name === '測試沒身分').identity, '道親');
+  assert.equal(env.post({ action: 'familyFillSave', token: t, row: nob.row, original: nob.name, identity: '壇辦' }).error.code, 'VALIDATION', '已經有身分了');
+  assert.equal(env.post({ action: 'familyFillSave', token: t, row: kid.row, original: kid.name, identity: '點傳師' }).error.code, 'VALIDATION');
   // 不能改姓名、身分、佛堂（沒有這些欄位，送了也不理）
-  env.post({ action: 'familyFillSave', token: t, row: kid.row, original: kid.name, name: '測試改名', identity: '壇辦', temple: '測試乙佛堂' });
+  env.post({ action: 'familyFillSave', token: t, row: kid.row, original: kid.name, name: '測試改名', temple: '測試乙佛堂' });
   const k3 = call('adminMembers').data.members.find((m) => m.row === kid.row);
   assert.deepEqual([k3.name, k3.identity, k3.temple], ['測試小孩', '道親', '測試甲佛堂']);
 });
@@ -76,4 +85,17 @@ test('佛堂填寫連結：關掉、過期、代碼錯都不能用；只有能�
   call('adminSaveAccount', { account: { account: '勤務組', name: '勤務負責人', role: '勤務', password: 'abc12345' } });
   const t3 = env.post({ action: 'adminLogin', account: '勤務組', password: 'abc12345' }).data.token;
   assert.equal(env.post({ action: 'adminFillLinkCreate', token: t3, temple: '測試甲佛堂', days: 7 }).error.code, 'FORBIDDEN');
+});
+
+test('缺資料（和成員頁一樣）：生日、身分、學生（國小～大學）的學校；生日只有年是選填；學齡前不算學生', () => {
+  global.window = global.window || {};
+  const F = require('../js/family.js');
+
+  const today = '2026-12-01';
+  const keys = (m) => F.missingOf(m, today).filter((x) => !x.optional).map((x) => x.key);
+  assert.deepEqual(keys({ birthYear: '', identity: '' }), ['age', 'identity']);
+  assert.deepEqual(keys({ birthYear: 2017, birthday: '03-07', identity: '道親', school: '' }), ['school'], '國小沒填學校');
+  assert.deepEqual(keys({ birthYear: 2025, birthday: '03-07', identity: '道親' }), [], '學齡前不用填學校');
+  assert.deepEqual(keys({ birthYear: 2022, birthday: '03-07', identity: '道親' }), [], '幼兒園不用填學校');
+  assert.deepEqual(F.missingOf({ birthYear: 1980, birthday: '', identity: '道親' }, today).map((x) => [x.key, !!x.optional]), [['birthday', true]]);
 });

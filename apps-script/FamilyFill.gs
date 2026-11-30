@@ -1,8 +1,8 @@
 /**
  * 佛堂填寫連結（2026/11/30）：後台按佛堂產生一個連結，傳給那個佛堂的人幫忙補成員資料（規格「佛堂填寫連結」）。
  *   - 打開 #/fill/<代碼> 不用登入，只看得到那個佛堂（啟用中、不是待確認）的成員。
- *   - 能填：父母、生日、學校、興趣其他、別名、備註、照片（和後台「👨‍👩‍👧」視窗一樣，adminSetFamily_／MemberPhoto.gs 加 scope）。
- *     不能改姓名、身分、佛堂，也不能新增、刪除成員。不回傳電話。
+ *   - 能填：父母、生日、學校、興趣其他、別名、備註、照片；身分沒填的可以選道親、壇辦、未求道（和後台「👨‍👩‍👧」視窗一樣，adminSetFamily_／MemberPhoto.gs 加 scope）。
+ *     不能改姓名、佛堂、已經填好的身分，也不能新增、刪除成員。不回傳電話。
  *   - 連結有期限（3／7／14／30 天），後台可以隨時關掉；寫入都記在操作紀錄「（佛堂填寫連結）」。
  *   - 連結存在指令碼屬性 FAMILY_FILL_LINKS：{ 代碼: { temple, until, at, by, saves, closed } }。
  *   - 同一個網路 10 分鐘最多 FAMILY_FILL_LIMIT 次；代碼錯 10 次鎖 10 分鐘。
@@ -116,7 +116,7 @@ function familyFillCount_(token) {
 function familyFillSave_(body) {
   var c = familyFillCheck_(body);
   var input = { row: body.row, original: body.original };
-  ['parents', 'birth', 'school', 'interest', 'note', 'aliases'].forEach(function (k) { if (body[k] !== undefined) input[k] = body[k]; });
+  ['parents', 'birth', 'school', 'interest', 'note', 'aliases', 'identity'].forEach(function (k) { if (body[k] !== undefined) input[k] = body[k]; });
   adminSetFamily_(input, c.scope);
   familyFillCount_(c.token);
   return familyFillGet_(body);

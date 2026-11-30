@@ -338,7 +338,7 @@
   const memberState = { q: '', filter: 'active', identity: 'all', missing: '' };
   // 還沒填的資料（2026/11/22）：後台人員整理成員用
   // 2026/11/24 資料補齊：多「生日沒填月日」（選填，不算進「有任何一項沒填」）、「學生沒填學校」（國小～大學的年紀）
-  const isStudent = (m) => { if (!m.birthYear || !window.Family) return false; const st = Family.schoolStage(m.birthYear); return !!st && st.stage !== '幼兒園'; };
+  const isStudent = (m) => !!m.birthYear && Family.isStudent(m.birthYear); // 國小～大學（2026/11/30 修好：學齡前不算學生）
   const MISSING = [['temple', '沒填佛堂', (m) => !m.temple], ['age', '沒填生日（出生年）', (m) => m.age === '' || m.age === undefined || m.age === null], ['identity', '沒填身分', (m) => !m.identity],
     ['school', '學生沒填學校', (m) => isStudent(m) && !String(m.school || '').trim()], ['birthday', '生日沒填月日', (m) => !!m.birthYear && !m.birthday, true]];
   const missingOf = (m) => MISSING.filter(([, , f, optional]) => !optional && f(m));
@@ -1167,7 +1167,7 @@
     let made = '';
     const draw = (data, err) => {
       box.innerHTML = `
-        <p class="hint">選${esc(T)}產生一個連結，傳到那個${esc(T)}的群組。大家打開連結<strong>不用登入</strong>，只看得到那個${esc(T)}的成員，可以補父母、生日、學校、興趣、別名、備註、照片（不能改姓名、身分，也不能新增、刪除成員；看不到電話）。改了什麼都記在操作紀錄。用完了可以按「關掉」。</p>
+        <p class="hint">選${esc(T)}產生一個連結，傳到那個${esc(T)}的群組。大家打開連結<strong>不用登入</strong>，只看得到那個${esc(T)}的成員，可以補父母、生日、學校、興趣、別名、備註、照片（身分沒填的可以選；不能改姓名、已經填好的身分，也不能新增、刪除成員；看不到電話）。改了什麼都記在操作紀錄。用完了可以按「關掉」。</p>
         <form class="fill-new" novalidate>
           <label class="form-row"><span>${esc(T)}</span><select class="input" name="temple"><option value="">請選擇</option>${data.temples.map((t) => `<option>${esc(t)}</option>`).join('')}</select></label>
           <label class="form-row"><span>可以用幾天</span><select class="input" name="days">${data.days.map((n) => `<option value="${n}"${n === 14 ? ' selected' : ''}>${n} 天</option>`).join('')}</select></label>
