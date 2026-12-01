@@ -62,6 +62,12 @@
     const el = Math.round((dayMsOf(today) - dayMsOf(C.startOf(p))) / 86400000);
     return mdOf(C.startOf(q)) + '～' + mdOf(C.addDays(C.startOf(q), el));
   }
+  /** 整期的日期：「7/1～9/30」（年寫「2025 整年」） */
+  function fullRange(q) {
+    if (!q) return '';
+    if (q.unit === 'year') return q.year + ' 整年';
+    return mdOf(C.startOf(q)) + '～' + mdOf(C.addDays(C.startOf(C.shift(q, 1)), -1));
+  }
   const fmtN = (u) => (v) => v + ' ' + u;
   const fmtPct = (v) => (v === null ? '—' : Math.round(v * 100) + '%');
 
@@ -336,17 +342,9 @@
     const present = courses.reduce((n, c) => n + c.present, 0);
     const absent = courses.reduce((n, c) => n + c.absent, 0);
     const expected = courses.reduce((n, c) => n + (c.expected || 0), 0); // 教育：應到人次（班上學生每堂都算，2026/11/27）
-    // 比上一期、比去年同期（2026/11/27）：本期還沒過完時，比較的期間也只算到相同天數（同總務的 C.compare）
+    // 比上一期、比去年同期（2026/11/27）。2026/12/1 起道務、教育和上一期、去年同期的「整期」比（課一個月才 1～2 堂，只比前幾天沒有意義）；總務照舊比相同天數
     const partial = C.contains(p, data.today);
-    const dayMs = (x) => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10));
-    const elapsed = partial ? Math.round((dayMs(data.today) - dayMs(C.startOf(p))) / 86400000) : null;
-    const totalsOf = (q) => {
-      if (!q) return null;
-      const until = partial ? C.addDays(C.startOf(q), elapsed) : '';
-      const t = EduStats.totals(data.eduSessions || [], data.events, (d) => C.contains(q, d) && (!until || d <= until), cat, picked);
-      t.hasData = EduStats.totals(data.eduSessions || [], data.events, (d) => C.contains(q, d), cat, picked).hasData;
-      return t;
-    };
+    const totalsOf = (q) => (q ? EduStats.totals(data.eduSessions || [], data.events, (d) => C.contains(q, d), cat, picked) : null);
     const prevQ = C.shift(p, -1);
     const lyQ = p.unit === 'year' ? null : { unit: p.unit, year: p.year - 1, n: p.n };
     const prevE = totalsOf(prevQ);
@@ -358,8 +356,8 @@
       const pv = prevE && prevE.hasData ? prevE[key] : null;
       const lv = lyE && lyE.hasData ? lyE[key] : null;
       return cmpList([
-        deltaHtml('比' + C.prevName(p.unit) + (partial ? '同期' : ''), C.delta(now, pv, isRatio), cmpSub(cutRange(prevQ, p, data.today), pv, fmt)),
-        p.unit === 'year' ? '' : deltaHtml('比' + C.lastYearName(p.unit), C.delta(now, lv, isRatio), cmpSub(cutRange(lyQ, p, data.today), lv, fmt))
+        deltaHtml('比' + C.prevName(p.unit), C.delta(now, pv, isRatio), cmpSub(fullRange(prevQ), pv, fmt)),
+        p.unit === 'year' ? '' : deltaHtml('比' + C.lastYearName(p.unit), C.delta(now, lv, isRatio), cmpSub(fullRange(lyQ), lv, fmt))
       ]);
     };
     const pctText = (v) => (v === null ? '—' : Math.round(v * 100) + '%');
@@ -395,7 +393,7 @@
           <div class="stat-card"><span class="stat-label">出席率</span><span class="stat-num">${cat === '教育' ? pctText(expected ? present / expected : null) : pctText(present + absent ? present / (present + absent) : null)}</span><span class="stat-hint">${cat === '教育' ? `出席 ${present}／應到 ${expected} 人次（學生從第一次來這門課起，每堂都算）` : `出席 ${present} 人次・未到 ${absent} 人次`}</span>${eduCmp(nowRate, 'rate', true)}</div>
         </div>
 
-        ${partial ? `<p class="stats-note">本${C.UNIT_NAME[p.unit]}還沒結束：算到今天 ${Number(data.today.slice(5, 7))}/${Number(data.today.slice(8, 10))}，比較的期間也只算到相同日期。</p>` : ''}
+        ${partial ? `<p class="stats-note">本${C.UNIT_NAME[p.unit]}還沒結束：算到今天 ${Number(data.today.slice(5, 7))}/${Number(data.today.slice(8, 10))}；比的是${p.unit === 'year' ? '前一年整年' : C.prevName(p.unit) + '、' + C.lastYearName(p.unit) + '的整' + C.UNIT_NAME[p.unit]}，本${C.UNIT_NAME[p.unit]}的數字之後還會增加。</p>` : ''}
         ${state.eduItemsOpen ? itemsListHtml(courses, L, cat) : ''}
 
         <section class="stats-section">
