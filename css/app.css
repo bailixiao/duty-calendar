@@ -1575,6 +1575,9 @@ select.input { appearance: auto; }
   border-radius: 8px;
 }
 .cmp-label { font-size: .95rem; color: var(--ink-2); white-space: nowrap; }
+.cmp-row { flex-wrap: wrap; }
+.cmp-label { min-width: 0; }
+.cmp-sub { display: block; font-size: .8rem; color: var(--muted); white-space: normal; }
 
 /* 卡片內：數字在左、比較在右 */
 .stat-card { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); column-gap: 12px; align-items: center; min-width: 0; }

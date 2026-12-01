@@ -368,7 +368,7 @@
       ${flash}
       <div class="admin-actions">
         <button type="button" class="btn btn-primary" data-add-open>＋ 新增${T()}</button>
-        ${Api.adminWho().role === '唯讀' ? '' : '<button type="button" class="btn" data-att-import>📋 匯入出勤名單</button><a class="btn" href="#/admin/oldimport">📂 從檔案帶入舊資料</a>'}
+        ${Api.adminWho().role === '唯讀' ? '' : '<a class="btn" href="#/admin/oldimport">📂 從檔案帶入出勤紀錄</a>'}
       </div>
       <div class="list-filter">
         <select class="input" data-filter aria-label="月份">
@@ -559,8 +559,6 @@
       if (tplBtn) tplBtn.addEventListener('click', () => { m.close(); openTemplates(); });
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
     });
-    const ai = body.querySelector('[data-att-import]');
-    if (ai) ai.addEventListener('click', () => openAttendanceImport(data));
     body.querySelector('[data-q]').addEventListener('input', (ev) => { listState.q = ev.target.value; draw(); });
   }
 
@@ -2059,5 +2057,7 @@
     if (t) t.textContent = '🎤 用說的新增' + T();
   }
 
+  // 2026/12/1：「📋 匯入出勤名單」按鈕從勤務管理拿掉，改放在「從檔案帶入」頁最下面（貼 Claude 整理好的文字時用）
+  window.AttendanceImport = { open: openAttendanceImport };
   window.DutyAdminPage = { show, reload, createDuties, openDraftWith, setFlash: (html) => { flash = html; } };
 })();

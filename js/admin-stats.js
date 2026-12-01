@@ -36,7 +36,8 @@
   }
 
   /** 一行比較：左邊「比上月」、右邊 ▲ 12（綠）／▼ 3（紅）／＝ 持平／—（沒有資料） */
-  function deltaHtml(name, d) {
+  // sub（2026/12/1）：下面一行小字，比的是哪幾天、那時的數字（例「7/1～8/31：13 位」「那時 18 位」）
+  function deltaHtml(name, d, sub) {
     if (!name) return '';
     let cls = '';
     let val = '—';
@@ -45,8 +46,24 @@
       cls = d.sign > 0 ? 'is-up' : 'is-down';
       val = (d.sign > 0 ? '▲ ' : '▼ ') + d.text.replace(/^[+−]/, '');
     } else cls = 'is-none';
-    return `<div class="cmp-row"><span class="cmp-label">${esc(name)}</span><span class="cmp-val ${cls}">${esc(val)}</span></div>`;
+    return `<div class="cmp-row"><span class="cmp-label">${esc(name)}${sub ? `<span class="cmp-sub">${esc(sub)}</span>` : ''}</span><span class="cmp-val ${cls}">${esc(val)}</span></div>`;
   }
+
+  /** 比較那一行的小字：本期還沒過完寫「7/1～8/31：13 位」，過完了寫「那時 18 位」；沒有資料不寫 */
+  function cmpSub(range, before, fmt) {
+    if (before === null || before === undefined) return '';
+    return (range ? range + '：' : '那時 ') + fmt(before);
+  }
+  const mdOf = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  const dayMsOf = (x) => Date.UTC(+x.slice(0, 4), +x.slice(5, 7) - 1, +x.slice(8, 10));
+  /** 本期還沒過完時，比較的期間 q 算到哪天：「7/1～8/31」（和 StatsCalc.compare 一樣算到相同天數） */
+  function cutRange(q, p, today) {
+    if (!q || !C.contains(p, today)) return '';
+    const el = Math.round((dayMsOf(today) - dayMsOf(C.startOf(p))) / 86400000);
+    return mdOf(C.startOf(q)) + '～' + mdOf(C.addDays(C.startOf(q), el));
+  }
+  const fmtN = (u) => (v) => v + ' ' + u;
+  const fmtPct = (v) => (v === null ? '—' : Math.round(v * 100) + '%');
 
   /** 卡片下方的比較區（上一期、去年同期各一行） */
   function cmpList(rows) {
@@ -67,6 +84,14 @@
     const prevName = C.prevName(p.unit);
     const lyName = C.lastYearName(p.unit);
     const cmpVal = (o, key) => (o && o.hasData ? o[key] : null);
+    const prevLabel = '比' + prevName + (partial ? '同期' : '');
+    const prevR = cutRange(prevP, p, data.today);
+    const lyR = cutRange(lyP, p, data.today);
+    // 一張卡片的兩行比較（2026/12/1 多寫比的是哪幾天、那時的數字）
+    const dutyCmp = (now, key, fmt, isRatio) => cmpList([
+      deltaHtml(prevLabel, C.delta(now, cmpVal(prev, key), isRatio), cmpSub(prevR, cmpVal(prev, key), fmt)),
+      lyName ? deltaHtml('比' + lyName, C.delta(now, cmpVal(ly, key), isRatio), cmpSub(lyR, cmpVal(ly, key), fmt)) : ''
+    ]);
     const nowP = C.periodOf(p.unit, data.today);
     const atLatest = p.year === nowP.year && p.n === nowP.n;
 
@@ -100,24 +125,24 @@
             <span class="stat-label">出勤人次</span>
             <span class="stat-num">${s.total}</span>
             <span class="stat-hint">每場每人算 1 次<br>（來 3 場＝3 人次）</span>
-            ${cmpList([deltaHtml('比' + prevName, C.delta(s.total, cmpVal(prev, 'total'))), lyName ? deltaHtml('比' + lyName, C.delta(s.total, cmpVal(ly, 'total'))) : ''])}
+            ${dutyCmp(s.total, 'total', fmtN('人次'))}
           </div>
           <div class="stat-card">
             <span class="stat-label">道親佔比</span>
             <span class="stat-num">${C.pct(s.ratio)}</span>
             <span class="stat-sub">道親 ${s.dao}・壇辦 ${s.tan}${s.unknown ? `・未填 ${s.unknown}` : ''}</span>
-            ${cmpList([deltaHtml('比' + prevName, C.delta(s.ratio, cmpVal(prev, 'ratio'), true)), lyName ? deltaHtml('比' + lyName, C.delta(s.ratio, cmpVal(ly, 'ratio'), true)) : ''])}
+            ${dutyCmp(s.ratio, 'ratio', fmtPct, true)}
           </div>
           <div class="stat-card">
             <span class="stat-label">${AdminPage.term()}場次</span>
             <span class="stat-num">${s.events}</span>
-            ${cmpList([deltaHtml('比' + prevName, C.delta(s.events, cmpVal(prev, 'events'))), lyName ? deltaHtml('比' + lyName, C.delta(s.events, cmpVal(ly, 'events'))) : ''])}
+            ${dutyCmp(s.events, 'events', fmtN('場'))}
           </div>
           <div class="stat-card">
             <span class="stat-label">參與人數（不重複）</span>
             <span class="stat-num">${s.people}</span>
             <span class="stat-hint">同一人只算 1 位</span>
-            ${cmpList([deltaHtml('比' + prevName, C.delta(s.people, cmpVal(prev, 'people'))), lyName ? deltaHtml('比' + lyName, C.delta(s.people, cmpVal(ly, 'people'))) : ''])}
+            ${dutyCmp(s.people, 'people', fmtN('位'))}
           </div>
         </div>
         ${partial ? `<p class="stats-note">本${C.UNIT_NAME[p.unit]}還沒結束：算到今天 ${Number(data.today.slice(5, 7))}/${Number(data.today.slice(8, 10))}，比較的期間也只算到相同日期。</p>` : ""}
@@ -322,13 +347,21 @@
       t.hasData = EduStats.totals(data.eduSessions || [], data.events, (d) => C.contains(q, d), cat, picked).hasData;
       return t;
     };
-    const prevE = totalsOf(C.shift(p, -1));
-    const lyE = p.unit === 'year' ? null : totalsOf({ unit: p.unit, year: p.year - 1, n: p.n });
+    const prevQ = C.shift(p, -1);
+    const lyQ = p.unit === 'year' ? null : { unit: p.unit, year: p.year - 1, n: p.n };
+    const prevE = totalsOf(prevQ);
+    const lyE = totalsOf(lyQ);
+    const EDU_UNIT = { sessions: cat === '教育' ? '堂' : '場', students: '位' };
     const nowRate = cat === '教育' ? (expected ? present / expected : null) : present + absent ? present / (present + absent) : null;
-    const eduCmp = (now, key, isRatio) => cmpList([
-      deltaHtml('比' + C.prevName(p.unit), C.delta(now, prevE && prevE.hasData ? prevE[key] : null, isRatio)),
-      p.unit === 'year' ? '' : deltaHtml('比' + C.lastYearName(p.unit), C.delta(now, lyE && lyE.hasData ? lyE[key] : null, isRatio))
-    ]);
+    const eduCmp = (now, key, isRatio) => {
+      const fmt = isRatio ? fmtPct : fmtN(EDU_UNIT[key]);
+      const pv = prevE && prevE.hasData ? prevE[key] : null;
+      const lv = lyE && lyE.hasData ? lyE[key] : null;
+      return cmpList([
+        deltaHtml('比' + C.prevName(p.unit) + (partial ? '同期' : ''), C.delta(now, pv, isRatio), cmpSub(cutRange(prevQ, p, data.today), pv, fmt)),
+        p.unit === 'year' ? '' : deltaHtml('比' + C.lastYearName(p.unit), C.delta(now, lv, isRatio), cmpSub(cutRange(lyQ, p, data.today), lv, fmt))
+      ]);
+    };
     const pctText = (v) => (v === null ? '—' : Math.round(v * 100) + '%');
     const md = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
     // 只有一種角色：只寫角色（場數看右邊「共 N 場」）；兩種以上才寫各幾場
@@ -359,7 +392,7 @@
           <button type="button" class="stat-card stat-card-btn${state.eduItemsOpen ? ' is-open' : ''}" data-items-toggle aria-expanded="${state.eduItemsOpen}"><span class="stat-label">${L.item} ${state.eduItemsOpen ? '▴' : '▾'}</span><span class="stat-num">${courses.length}</span><span class="stat-hint">${cat === '道務' && courses.length ? NATURE_ORDER.map((n) => `${n} ${courses.filter((c) => c.nature === n).length}`).join('・') : `同名的算同一個${L.item}`}</span></button>
           <div class="stat-card"><span class="stat-label">${cat === '教育' ? '上課堂數' : '場次'}</span><span class="stat-num">${courses.reduce((n, c) => n + c.sessions.length, 0)}</span><span class="stat-hint">只算今天以前</span>${eduCmp(courses.reduce((n, c) => n + c.sessions.length, 0), 'sessions')}</div>
           <div class="stat-card"><span class="stat-label">${L.person}（不重複）</span><span class="stat-num">${students.size}</span><span class="stat-hint">同一人只算 1 位，不含陪同</span>${eduCmp(students.size, 'students')}</div>
-          <div class="stat-card"><span class="stat-label">出席率</span><span class="stat-num">${cat === '教育' ? pctText(expected ? present / expected : null) : pctText(present + absent ? present / (present + absent) : null)}</span><span class="stat-hint">${cat === '教育' ? `出席 ${present}／應到 ${expected} 人次（班上學生從第一次來起，每堂都算）` : `出席 ${present} 人次・未到 ${absent} 人次`}</span>${eduCmp(nowRate, 'rate', true)}</div>
+          <div class="stat-card"><span class="stat-label">出席率</span><span class="stat-num">${cat === '教育' ? pctText(expected ? present / expected : null) : pctText(present + absent ? present / (present + absent) : null)}</span><span class="stat-hint">${cat === '教育' ? `出席 ${present}／應到 ${expected} 人次（學生從第一次來這門課起，每堂都算）` : `出席 ${present} 人次・未到 ${absent} 人次`}</span>${eduCmp(nowRate, 'rate', true)}</div>
         </div>
 
         ${partial ? `<p class="stats-note">本${C.UNIT_NAME[p.unit]}還沒結束：算到今天 ${Number(data.today.slice(5, 7))}/${Number(data.today.slice(8, 10))}，比較的期間也只算到相同日期。</p>` : ''}

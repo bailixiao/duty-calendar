@@ -28,9 +28,16 @@
     (events || []).forEach((e) => {
       if ((e.category || '勤務') === category) byKey[e.dutyId + '|' + e.date] = e;
     });
+    // 每位學生第一次來這門課是哪一天（所有日期，不只這段期間；2026/12/1）：series|名字 → 日期
+    const eduKeys = new Set((eduSessions || []).filter((s) => (s.category || '教育') === category).map((s) => s.dutyId + '|' + s.date));
+    const firstEver = {};
+    Object.values(byKey).filter((e) => eduKeys.has(e.dutyId + '|' + e.date) || NATURES[category].indexOf(e.nature) !== -1).forEach((e) => {
+      const ser = e.series || e.name;
+      [...e.tan, ...e.dao, ...e.unknown, ...(e.absentNames || [])].forEach((n) => { const k = ser + '|' + n; if (!firstEver[k] || e.date < firstEver[k]) firstEver[k] = e.date; });
+    });
     const map = new Map();
     const course = (series, name) => {
-      if (!map.has(series)) map.set(series, { name, nature: '', sessions: [], keys: new Set() });
+      if (!map.has(series)) map.set(series, { series, name, nature: '', sessions: [], keys: new Set() });
       return map.get(series);
     };
     (eduSessions || []).filter((s) => (s.category || '教育') === category && inPeriod(s.date)).forEach((s) => {
@@ -75,8 +82,13 @@
       // 應到（2026/11/27）：教育的課，班上的學生（這段期間來過的）從第一次來那堂起，每堂都算應到；沒來就算缺席。
       // 匯入的出席表只記有來的人，原本只用「改未到」的人算，出席率會一直是 100%。道務（法會、會議）照舊：出席÷（出席＋未到）。
       let expected = 0;
+      // 2026/12/1：從他「第一次來這門課」那堂起算（不是這段期間第一次來），一直有來的人這期第一堂沒來也算缺席。
       // 那一堂完全沒有出席紀錄的不算（多半是還沒登記，不是全班都沒來）
-      students.forEach((n) => { const first = c.sessions.findIndex((x) => grid[n][x.key]); if (first !== -1) expected += c.sessions.slice(first).filter((x) => perSession[x.key] > 0).length; });
+      students.forEach((n) => {
+        const inGrid = c.sessions.find((x) => grid[n][x.key]);
+        const from = [firstEver[c.series + '|' + n], inGrid && inGrid.date].filter(Boolean).sort()[0];
+        if (from) expected += c.sessions.filter((x) => x.date >= from && perSession[x.key] > 0).length;
+      });
       const teachers = [...new Set(c.sessions.flatMap((s) => s.teachers))];
       return {
         name: c.name, nature: c.nature, sessions: c.sessions, students, grid, present, absent, perStudent, perSession, teachers,

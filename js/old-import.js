@@ -48,7 +48,7 @@
     let files = [];
     body.innerHTML = `
       <a class="back-link" href="#/admin/duties">‹ 勤務管理</a>
-      <h2 class="detail-title">📂 從檔案帶入舊資料</h2>
+      <h2 class="detail-title">📂 從檔案帶入出勤紀錄</h2>
       <div class="form-block import-help">
         <p>把以前的勤務、活動和<strong>當天有誰參加</strong>一次帶進來（例如這三年的紀錄），統計、人力負荷、感謝卡就會有以前的資料。</p>
         <ul class="import-rules">
@@ -72,8 +72,10 @@
       </div>
       <div data-progress></div>
       <div data-list></div>
-      <div data-result></div>`;
+      <div data-result></div>
+      <p class="muted oi-paste">已經有 Claude 整理好的文字？<button type="button" class="link-btn" data-paste>📋 貼上整理好的文字</button></p>`;
     const $ = (s) => body.querySelector(s);
+    $('[data-paste]').addEventListener('click', () => window.AttendanceImport.open({ duties: duties.duties || [] }));
     const prog = $('[data-progress]');
     const fin = $('[data-files]');
     fin.addEventListener('change', () => {

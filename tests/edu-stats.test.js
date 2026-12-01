@@ -136,3 +136,19 @@ test('教育、道務的期間合計（2026/11/27，比上一期、去年同期�
   const none = E.totals(sessions, events, (d) => d < '2026-01-01', '教育');
   assert.deepEqual([none.hasData, none.rate], [false, null]);
 });
+
+test('教育的出席率（2026/12/1）：從第一次來這門課起算，不是這段期間第一次來', () => {
+  const sessions = [sess('2026-09-19', 'A0', ''), sess('2026-10-03', 'A1', ''), sess('2026-10-17', 'A2', ''), sess('2026-11-07', 'A3', '')];
+  const events = [
+    ev('2026-09-19', 'A0', ['測試甲', '測試乙'], []),
+    ev('2026-10-03', 'A1', ['測試甲'], []),
+    ev('2026-10-17', 'A2', ['測試甲', '測試乙', '測試丙'], []),
+    ev('2026-11-07', 'A3', ['測試甲', '測試丙'], [])
+  ];
+  // 只看 10 月起：乙 9 月就來了，10/3 沒來要算缺席（應到 3）；丙 10/17 才第一次來（應到 2）；甲 3
+  const c = E.summarize(sessions, events, (d) => d >= '2026-10-01').courses[0];
+  assert.deepEqual([c.present, c.expected], [6, 8]);
+  // 9 月以前來過、這段期間都沒來的人不算學生，也不算應到
+  const later = E.summarize(sessions, events, (d) => d >= '2026-11-01').courses[0];
+  assert.deepEqual([later.students.slice().sort(), later.present, later.expected], [['測試丙', '測試甲'].sort(), 2, 2]);
+});
