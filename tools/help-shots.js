@@ -757,7 +757,7 @@ async function reportShots(c, only) {
 
 /** 📂 從檔案帶入舊資料（2026/11/26）：用假的 CSV 讀成一場一場，拍核對畫面 */
 async function oldImportShots(c, only) {
-  if (only.length && only.indexOf('old-import') === -1) return;
+  if (only.length && only.indexOf('old-import') === -1 && only.indexOf('old-import-grid') === -1) return;
   const go = async (url) => { await c.send('Page.navigate', { url }); await sleep(5000); };
   const login = PREP + `const pw = document.querySelector('#admin-password') || document.querySelector('input[type=password]'); if (pw) { pw.value = 'test-pass'; pw.form.requestSubmit(); await __wait(2500); }`;
   await go(BASE + '#/admin');
@@ -771,6 +771,18 @@ async function oldImportShots(c, only) {
     document.querySelector('details.oi-month').open = true; await __wait(500);`);
   await shot(c, path.join(OUT, 'old-import.png'), PREP + `const b = document.querySelector('[data-list]'); b.scrollIntoView(); const r = b.getBoundingClientRect(); return { x: 0, y: r.top + scrollY - 6, width: innerWidth, height: Math.min(1400, r.height + 12) };`);
   console.log('✓ old-import');
+  // 打勾的出席表（2026/12/1）：一列一個日期、一欄一個人，只寫名字
+  await go(BASE + '#/admin/oldimport');
+  await run(c, PREP + `for (let i = 0; i < 30 && !document.querySelector('[data-files]'); i++) await __wait(300);
+    const csv = '堂數,上課日期/人員,小明,小華,爸爸,阿姨\\n1,2026/3/15,V,V,,\\n2,2026/3/28,V,,V,V\\n';
+    const co = document.querySelector('[data-course]'); co.value = '測試讀書會';
+    const dt = new DataTransfer(); dt.items.add(new File([csv], '測試讀書會出席表-2026.csv', { type: 'text/csv' }));
+    const inp = document.querySelector('[data-files]'); inp.files = dt.files; inp.dispatchEvent(new Event('change'));
+    document.querySelector('[data-read]').click();
+    for (let i = 0; i < 30 && !document.querySelector('details.oi-month'); i++) await __wait(300);
+    await __wait(800); const dm = document.querySelector('details.oi-month'); if (!dm.open) dm.querySelector('summary').click(); for (let i = 0; i < 20 && !document.querySelector('.oi-item'); i++) await __wait(300);`);
+  await shot(c, path.join(OUT, 'old-import-grid.png'), PREP + `const a = document.querySelector('[data-course]').closest('label'); const b = document.querySelector('[data-list]'); a.scrollIntoView(); const r = a.getBoundingClientRect(); const e = b.getBoundingClientRect(); return { x: 0, y: r.top + scrollY - 6, width: innerWidth, height: Math.min(1400, e.bottom - r.top + 12) };`);
+  console.log('✓ old-import-grid');
 }
 
 async function clashShots(c, only) {

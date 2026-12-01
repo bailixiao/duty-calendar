@@ -58,3 +58,50 @@ test('找不到表頭就交給 AI；日期看不懂標出來；同一場合併',
   assert.equal(m[0].location, '宏宗');
   assert.equal(m[0].byTable, false);
 });
+
+test('打勾的出席表：一列一個日期、一欄一個人（2026/12/1）', () => {
+  const rows = [
+    ['堂數', '上課日期/人員', '測試甲', '測試乙', '測試丙', '備註'],
+    [1, 46096, 'V', 'v', '', ''],
+    [2, '2026/3/28', '', '✓', '○', '請假：測試甲'],
+    [3, 46137, '', '', '', ''],
+    ['合計', '', 1, 2, 1, '']
+  ];
+  assert.equal(P.parseTable(rows, {}).header, false, '一般表格讀不懂');
+  const g = P.parseGrid(rows, { name: '測試讀書會' });
+  assert.equal(g.found, true);
+  assert.deepEqual(g.sessions.map((s) => [s.date, s.name, s.people.map((p) => p.name).join('、')]), [
+    ['2026-03-15', '測試讀書會', '測試甲、測試乙'],
+    ['2026-03-28', '測試讀書會', '測試乙、測試丙']
+  ], '沒人打勾的那天、合計列不算');
+  const noName = P.parseGrid(rows, {});
+  assert.equal(noName.sessions[0].name, '');
+  assert.ok(noName.sessions[0].uncertain[0].indexOf('課程名稱') !== -1);
+});
+
+test('打勾的出席表：一列一個人、一欄一個日期', () => {
+  const rows = [
+    ['姓名', '3/15', '3/28', '4/25'],
+    ['測試甲', 'V', '', 'V'],
+    ['測試乙', '', '', 'V'],
+    ['出席人數', 1, 0, 2]
+  ];
+  const g = P.parseGrid(rows, { year: 2026, name: '測試班' });
+  assert.deepEqual(g.sessions.map((s) => [s.date, s.people.map((p) => p.name).join('、')]), [
+    ['2026-03-15', '測試甲'], ['2026-04-25', '測試甲、測試乙']
+  ]);
+  assert.equal(P.parseGrid([['日期', '活動', '地點']], {}).found, false);
+});
+
+test('只寫名字對到全名（2026/12/1）', () => {
+  const members = [
+    { name: '王測試甲', temple: '測試佛堂', aliases: [] },
+    { name: '李測試乙', temple: '測試佛堂', aliases: ['小乙'] },
+    { name: '陳測試乙', temple: '第二佛堂', aliases: [] },
+    { name: '測試丙', temple: '測試佛堂', aliases: [] }
+  ];
+  const r = P.resolveNames([{ name: '測試甲' }, { name: '測試乙' }, { name: '測試丙' }, { name: '小乙' }, { name: '測試丁' }], members);
+  assert.deepEqual(r.people.map((p) => p.name), ['王測試甲', '測試乙', '測試丙', '小乙', '測試丁'], '只有一位才換；已經在名單上（含別名）的不動');
+  assert.deepEqual(r.changed, [{ from: '測試甲', to: '王測試甲' }]);
+  assert.deepEqual(r.many, [{ name: '測試乙', options: ['李測試乙（測試佛堂）', '陳測試乙（第二佛堂）'] }]);
+});

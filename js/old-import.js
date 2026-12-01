@@ -38,6 +38,11 @@
       if (n === m.name) known.get(k).push(m.temple || '');
     }));
 
+    const memberList = members.members || [];
+    // 現有的勤務、活動名稱（新的在前面），給「課程／活動名稱」挑
+    const dutyNames = [...new Set((duties.duties || []).filter((d) => !fixedCat || (d.category || '勤務') === fixedCat).sort((a, b) => (b.start || '').localeCompare(a.start || '')).map((d) => d.name).filter(Boolean))];
+    let course = ''; // 上面「課程／活動名稱」目前套用的
+
     let sessions = []; // { pick, name, category, nature, date, end, startTime, endTime, location, people: [{name, identity, temple}], uncertain, source, byTable }
     let onlyWarn = false;
     let files = [];
@@ -49,6 +54,8 @@
         <ul class="import-rules">
           <li>可以選 Excel、Word、PDF、照片，可以一次選好幾個。</li>
           <li><strong>Excel、Word 的表格會直接讀，不經過 AI</strong>（最準）：表格要有「日期」和「名稱（活動項目）」那一欄，參加的人在「姓名／人員／壇辦／道親」欄。</li>
+          <li><strong>打勾的出席表</strong>（一列一個日期、一欄一個人，有來打 V）也直接讀；表上沒寫課程名稱的，在下面「課程／活動名稱」填（可以挑現有的）。</li>
+          <li>只寫名字（例：「小明」）的，成員名單上只有一位叫這個名字就自動換成全名，會標出來請你核對。</li>
           <li>讀不懂的表格、PDF、照片才交給 AI 讀，<strong>名字會交給 AI 判讀</strong>；AI 可能看錯，帶入前請一定要核對。</li>
           <li>帶入前可以一場一場改；已經有的勤務只補名單，已經在名單上的人不會重複。帶入後在操作紀錄可以還原。</li>
         </ul>
@@ -57,8 +64,10 @@
         <div class="form-grid-2">
           <label class="form-row"><span>年份（表上只寫月/日時用，可空白）</span><input class="input" data-year inputmode="numeric" placeholder="例：2024 或 113"></label>
           ${fixedCat ? '' : `<label class="form-row"><span>表上沒寫類別的算</span><select class="input" data-defcat>${CATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>`}
+          <label class="form-row"><span>課程／活動名稱（表上沒寫名稱時用，例如打勾的出席表）</span><input class="input" data-course list="oi-names" placeholder="可以挑現有的，也可以打新的"></label>
           <label class="form-row"><span>給 AI 的補充說明（可空白）</span><input class="input" data-hint placeholder="例：日期是民國年；只要出勤的人"></label>
         </div>
+        <datalist id="oi-names">${dutyNames.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
         <button type="button" class="btn btn-primary btn-block" data-read disabled>先選檔案，才能開始讀</button>
       </div>
       <div data-progress></div>
@@ -73,7 +82,40 @@
       const rb = $('[data-read]'); rb.disabled = !files.length; rb.textContent = files.length ? '🔍 開始讀' : '先選檔案，才能開始讀';
     });
     const yearVal = () => { let y = Number(String($('[data-year]').value).replace(/\D/g, '')) || 0; if (y && y < 1911) y += 1911; return y >= 1990 && y <= 2100 ? y : 0; };
+    const courseVal = () => $('[data-course]').value.trim();
     const defCat = () => fixedCat || ($('[data-defcat]') ? $('[data-defcat]').value : '勤務');
+
+    // 「課程／活動名稱」改了：名稱空白（或是上一次套用的）場次一起換
+    $('[data-course]').addEventListener('change', () => {
+      const v = courseVal();
+      if (!sessions.length) { course = v; return; }
+      sessions.forEach((s) => { if (!s.name || (course && s.name === course)) { setName(s, v); fillFromSeries(s); s.pick = !!(s.date && s.name); } });
+      course = v;
+      draw();
+    });
+
+    function setName(s, v) {
+      s.name = v;
+      if (v) s.uncertain = (s.uncertain || []).filter((u) => u.indexOf('沒有名稱') === -1);
+    }
+    /** 只寫名字的換成全名（OldParse.resolveNames），記下換了哪些 */
+    function resolve(s) {
+      const r = OldParse.resolveNames(s.people, memberList);
+      s.people = r.people;
+      s.renamed = (s.renamed || []).filter((x) => s.people.some((p) => p.name === x.to)).concat(r.changed);
+    }
+    /** 名稱和現有的一樣：打勾的表類別跟著那個；沒填的時間、地點照同名的（同一個星期幾最近的那場，沒有就最近的） */
+    function fillFromSeries(s) {
+      const same = (duties.duties || []).filter((d) => key(d.name) === key(s.name));
+      if (!same.length || !s.date) return;
+      if (s.grid && !fixedCat) s.category = same[0].category || '勤務';
+      const wd = (x) => new Date(x + 'T00:00:00Z').getUTCDay();
+      const gap = (d) => Math.abs(new Date(d.start + 'T00:00:00Z') - new Date(s.date + 'T00:00:00Z'));
+      const near = (list) => list.slice().sort((a, b) => gap(a) - gap(b))[0];
+      const d = near(same.filter((x) => (x.category || '勤務') === s.category && wd(x.start) === wd(s.date))) || near(same.filter((x) => (x.category || '勤務') === s.category)) || near(same);
+      if (!s.startTime && d.startTime) s.startTime = d.startTime;
+      if (!s.location && d.location) s.location = d.location;
+    }
 
     $('[data-read]').addEventListener('click', async (ev) => {
       const btn = ev.currentTarget;
@@ -93,6 +135,9 @@
             srcs.forEach((src) => {
               const r = OldParse.parseTable(src.rows, { year: yearVal() || OldParse.yearOf(f.name), label: src.label });
               if (r.header && r.sessions.length) { tables++; r.sessions.forEach((s) => found.push(s)); r.problems.forEach((p) => errs.push(p)); return; }
+              // 打勾的出席表（2026/12/1）：一列一個日期、一欄一個人
+              const g = OldParse.parseGrid(src.rows, { year: yearVal() || OldParse.yearOf(f.name), label: src.label, name: courseVal() });
+              if (g.found) { tables++; g.sessions.forEach((s) => found.push(s)); return; }
               // 讀不懂的表格：文字給 AI
               const text = '【' + src.label + '】\n' + src.rows.map((row) => (row || []).map((x) => (x instanceof Date ? Fmt.toDateStr(x) : String(x == null ? '' : x))).filter(Boolean).join('\t')).filter(Boolean).join('\n');
               for (let i = 0; i < text.length; i += size.text) toAi.push({ label: src.label + (text.length > size.text ? ` 第 ${i / size.text + 1} 段` : ''), text: text.slice(i, i + size.text) });
@@ -126,7 +171,8 @@
       sessions = OldParse.mergeSame(found.map((s) => Object.assign({}, s, { category: fixedCat || s.category || defCat() })))
         .map((s) => Object.assign(s, { people: (s.people || []).map((p) => ({ name: key(p.name), identity: p.identity || '', temple: '', position: p.position || '' })) }))
         .sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.name.localeCompare(b.name));
-      sessions.forEach((s) => { s.pick = !!(s.date && s.name); });
+      course = courseVal();
+      sessions.forEach((s) => { if (!s.name && course) setName(s, course); resolve(s); fillFromSeries(s); s.pick = !!(s.date && s.name); });
       prog.innerHTML = (downgraded ? '<p class="notice">Gemini Pro 現在不能用（太忙或額度用完），有幾批改用 Flash，請多核對。</p>' : '') +
         (errs.length ? `<div class="notice notice-error"><p>${errs.slice(0, 30).map(esc).join('<br>')}${errs.length > 30 ? '<br>⋯還有 ' + (errs.length - 30) + ' 個' : ''}</p></div>` : '') +
         `<p>讀到 <strong>${sessions.length}</strong> 場${tables ? `（${tables} 個表格直接讀）` : ''}${toAi.length ? `，${toAi.length} 批給 AI 讀` : ''}。${sessions.length ? '請依月份打開核對，不要的取消勾選。' : ''}</p>`;
@@ -138,11 +184,12 @@
       return (duties.duties || []).find((d) => key(d.name) === key(s.name) && d.start <= s.date && s.date <= (d.end || d.start) && (d.category || '勤務') === s.category) || null;
     }
     function check(s) {
-      const fresh = s.people.filter((p) => !known.has(p.name));
+      const many = OldParse.resolveNames(s.people, memberList).many;
+      const fresh = s.people.filter((p) => !known.has(p.name) && !many.some((x) => x.name === p.name));
       const same = s.people.filter((p) => !p.temple && (known.get(p.name) || []).length > 1);
       const dup = matchDuty(s);
-      const warn = !s.byTable || (s.uncertain || []).length || !s.people.length || fresh.length || same.length || !s.date || !s.name;
-      return { fresh, same, dup, warn };
+      const warn = !s.byTable || (s.uncertain || []).length || !s.people.length || fresh.length || same.length || many.length || (s.renamed || []).length || !s.date || !s.name;
+      return { fresh, same, many, dup, warn };
     }
     function sessionHtml(s, i) {
       const c = check(s);
@@ -150,7 +197,7 @@
         <label class="oi-pick"><input type="checkbox" data-f="pick"${s.pick ? ' checked' : ''}> 帶入</label>
         <div class="oi-grid">
           <input class="input" type="date" data-f="date" value="${esc(s.date)}" aria-label="日期">
-          <input class="input" data-f="name" value="${esc(s.name)}" placeholder="名稱" aria-label="名稱">
+          <input class="input" data-f="name" value="${esc(s.name)}" placeholder="名稱" aria-label="名稱" list="oi-names">
           ${fixedCat ? '' : `<select class="input" data-f="category" aria-label="類別">${CATS.map(([v, l]) => `<option value="${v}"${v === s.category ? ' selected' : ''}>${l}</option>`).join('')}</select>`}
           <input class="input" type="time" data-f="startTime" value="${esc(s.startTime)}" aria-label="開始時間">
           <input class="input" type="time" data-f="endTime" value="${esc(s.endTime)}" aria-label="結束時間">
@@ -163,6 +210,8 @@
           ${s.byTable ? '<span class="tag">直接讀表格</span>' : '<span class="tag tag-warn">AI 讀的，請核對</span>'}
           ${c.fresh.length ? `<span class="tag tag-warn">${c.fresh.length} 個名字不在成員名單（會加到「待確認」）：${esc(c.fresh.slice(0, 5).map((p) => p.name).join('、'))}${c.fresh.length > 5 ? '⋯' : ''}</span>` : ''}
           ${c.same.map((p) => `<span class="tag tag-warn">「${esc(p.name)}」名單上有 ${known.get(p.name).length} 位（${esc(known.get(p.name).join('、'))}），請寫成 ${esc(p.name)}（佛堂）</span>`).join('')}
+          ${(s.renamed || []).length ? `<span class="tag tag-warn">已對到全名，請核對：${esc(s.renamed.map((x) => x.from + '→' + x.to).join('、'))}</span>` : ''}
+          ${c.many.map((x) => `<span class="tag tag-warn">「${esc(x.name)}」名單上有 ${x.options.length} 位：${esc(x.options.slice(0, 5).join('、'))}${x.options.length > 5 ? '⋯' : ''}，請改成全名</span>`).join('')}
           ${!s.people.length ? '<span class="tag tag-warn">沒有人</span>' : ''}
           ${(s.uncertain || []).map((u) => `<span class="tag tag-warn">⚠️ ${esc(u)}</span>`).join('')}
           <span class="muted">來源：${esc(s.source || '')}</span>
@@ -224,7 +273,9 @@
       else if (f === 'people') {
         const old = new Map(s.people.map((p) => [p.name, p.identity]));
         s.people = parsePeople(el.value).map((p) => Object.assign(p, { identity: old.get(p.name) || '' }));
-      } else s[f] = f === 'name' ? el.value.trim() : el.value;
+        resolve(s);
+      } else if (f === 'name') { setName(s, el.value.trim()); fillFromSeries(s); }
+      else s[f] = el.value;
       if (f === 'date' && !s.date) s.pick = false;
       const y = scrollY;
       const html = sessionHtml(s, Number(item.dataset.i));

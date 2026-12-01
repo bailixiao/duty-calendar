@@ -179,6 +179,84 @@
     return { header: true, sessions: out, problems };
   }
 
+  // ---------- 打勾的出席表（2026/12/1）：一列一個日期、一欄一個人（或反過來），有來就打 V ----------
+  const MARK = /^(v|✓|✔|√|☑|○|〇|o|●|◯|◎|1|是|y|到|有|出席)$/i;
+  const isMark = (v) => MARK.test(key(v));
+  const NOT_NAME = /日期|堂數|堂次|次數|合計|小計|總計|人數|備註|序號|編號|姓名|人員|名單|出席|缺席|請假|簽到|課程|時間|地點|星期|週次|主題|講師/;
+  /** 表頭一格是不是人名（2～4 個中文字） */
+  const gridName = (v) => { const s = key(v).replace(/[（(][^）)]*[）)]/g, ''); return /^[一-鿿]{2,4}$/.test(s) && !NOT_NAME.test(s) ? s : ''; };
+
+  function gridSession(date, people, opts, label) {
+    return { name: clean(opts.name), category: '', nature: '', date: date.start, end: date.end, startTime: '', endTime: '', location: '',
+      people: people.map((n) => ({ name: n, identity: '', position: '' })), uncertain: clean(opts.name) ? [] : ['沒有名稱，請在上面填課程名稱'],
+      source: label, byTable: true, grid: true };
+  }
+
+  /**
+   * 打勾的出席表 → { found, sessions }。opts = { year, label, name（表上沒有名稱，用這個） }
+   *   A：表頭一列是人名，下面每列一個日期；B：表頭一列是日期，下面每列一個人（第一個人名格是名字）。
+   */
+  function parseGrid(rows, opts) {
+    opts = opts || {};
+    rows = rows || [];
+    const year = Number(opts.year) || yearOf(opts.label);
+    const lab = (r) => (opts.label ? opts.label + ' ' : '') + '第 ' + (r + 1) + ' 列';
+    for (let h = 0; h < Math.min(rows.length, 15); h++) {
+      const head = rows[h] || [];
+      // A：一欄一個人
+      const names = head.map((c, i) => ({ i, n: gridName(c) })).filter((x) => x.n);
+      if (names.length >= 2) {
+        const nameCols = new Set(names.map((x) => x.i));
+        const out = [];
+        for (let r = h + 1; r < rows.length; r++) {
+          const row = rows[r] || [];
+          let date = null;
+          for (let i = 0; i < row.length && !date; i++) if (!nameCols.has(i) && (row[i] instanceof Date || typeof row[i] === 'number' || clean(row[i]))) date = dateRange(row[i], year);
+          if (!date) continue;
+          const people = names.filter((x) => isMark(row[x.i])).map((x) => x.n);
+          if (people.length) out.push(gridSession(date, people, opts, lab(r)));
+        }
+        if (out.length) return { found: true, sessions: out };
+      }
+      // B：一欄一個日期
+      const dates = head.map((c, i) => ({ i, d: c instanceof Date || typeof c === 'number' || clean(c) ? dateRange(c, year) : null })).filter((x) => x.d);
+      if (dates.length >= 2) {
+        const dateCols = new Set(dates.map((x) => x.i));
+        const by = new Map(dates.map((x) => [x.i, []]));
+        for (let r = h + 1; r < rows.length; r++) {
+          const row = rows[r] || [];
+          let n = '';
+          for (let i = 0; i < row.length && !n; i++) if (!dateCols.has(i)) n = gridName(row[i]);
+          if (n) dates.forEach((x) => { if (isMark(row[x.i])) by.get(x.i).push(n); });
+        }
+        const out = dates.filter((x) => by.get(x.i).length).map((x) => gridSession(x.d, by.get(x.i), opts, lab(h) + '（' + x.d.start + '）'));
+        if (out.length) return { found: true, sessions: out };
+      }
+    }
+    return { found: false, sessions: [] };
+  }
+
+  /**
+   * 只寫名字也對得到人（2026/12/1）：不在名單上（含別名）的 2～3 個字，找全名以它結尾的成員。
+   * members = [{ name, temple, aliases }] → { people（只有一位的換成全名）, changed: [{ from, to }], many: [{ name, options: [] }] }
+   */
+  function resolveNames(people, members) {
+    members = members || [];
+    const exact = new Set();
+    members.forEach((m) => [m.name].concat(m.aliases || []).forEach((n) => { if (key(n)) exact.add(key(n)); }));
+    const changed = [];
+    const many = [];
+    const out = (people || []).map((p) => {
+      const n = key(p.name);
+      if (!n || exact.has(n) || n.length < 2 || n.length > 3) return p;
+      const hit = members.filter((m) => { const k = key(m.name); return k.length > n.length && k.slice(-n.length) === n; });
+      if (hit.length === 1) { changed.push({ from: n, to: key(hit[0].name) }); return Object.assign({}, p, { name: key(hit[0].name) }); }
+      if (hit.length > 1) many.push({ name: n, options: hit.map((m) => key(m.name) + (m.temple ? '（' + m.temple + '）' : '')) });
+      return p;
+    });
+    return { people: out, changed, many };
+  }
+
   /** 同名、同一天、同類別的合成一場（不同表格、不同批讀到同一場時），名字不重複 */
   function mergeSame(list) {
     const map = new Map();
@@ -195,7 +273,7 @@
     return out;
   }
 
-  const api = { yearOf, oneDate, dateRange, timeRange, peopleOf, withRoles, findHeader, parseTable, mergeSame };
+  const api = { yearOf, oneDate, dateRange, timeRange, peopleOf, withRoles, findHeader, parseTable, parseGrid, resolveNames, mergeSame };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OldParse = api;
 })(typeof window !== 'undefined' ? window : globalThis);
