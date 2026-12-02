@@ -839,6 +839,7 @@
           <h3 class="admin-sub">報名名單${dates.length > 1 ? `<span class="h2-sub">${Fmt.shortDate(date)}</span>` : ''}</h3>
           ${dates.length > 1 ? `<div class="date-tabs">${dates.map((x) => `<button type="button" class="date-tab${x === date ? ' is-active' : ''}" data-date="${x}"><span class="date-tab-day">${Fmt.shortDate(x)}</span></button>`).join('')}</div>` : ''}
           <ul class="position-list">${positions}</ul>
+          ${canEdit && d.signups.some((s) => s.date === date) && Api.adminWho().role !== '唯讀' ? '<button type="button" class="btn btn-small" data-move-signups>⇄ 報錯項目？換到同一天的另一個項目</button>' : ''}
           ${window.AttendCheck ? AttendCheck.dutyHtml(d, date, canEdit) : ''}
           <p class="hint">${past ? '出席修正：預設報名＝出席。沒來的人按「改未到」，沒報名但有來的人按「補登」。統計表只算出席、非陪同的人。' : '管理者可以取消、改期任何日期（含當天與過去）的報名；按「＋ 幫人報名」可以直接幫人加上（不受報名截止日限制）。'}</p>
         </section>`}
@@ -869,6 +870,8 @@
     if (th) th.addEventListener('click', () => ThanksImage.open(d));
     const mv = body.querySelector('[data-move-duty]');
     if (mv) mv.addEventListener('click', () => moveDuty(d));
+    const ms = body.querySelector('[data-move-signups]');
+    if (ms) ms.addEventListener('click', () => moveSignups(d, date));
     const find = (id) => (d.signups || []).find((s) => s.id === id);
     body.querySelectorAll('[data-cancel]').forEach((b) => b.addEventListener('click', () => adminCancel(find(b.dataset.cancel))));
     body.querySelectorAll('[data-split]').forEach((b) => b.addEventListener('click', async () => {
@@ -1338,6 +1341,76 @@
         err.hidden = false;
         go.disabled = false;
         go.textContent = '搬過去';
+      }
+    });
+  }
+
+  /**
+   * 報名換到同一天的另一個項目（2026/12/2）：例如拜香輪值的人報到合併卡片上面的初一十五班。
+   * 勾人、選同一天的項目；那筆是公告型的話要先勾「改成報名型」。出席狀態照舊，操作紀錄可以還原。
+   */
+  async function moveSignups(d, date) {
+    const list = (d.signups || []).filter((s) => s.date === date);
+    if (!list.length) return;
+    const m = Modal.open(`
+      <h2 class="modal-title">⇄ 換到同一天的另一個項目</h2>
+      <p class="modal-note">報錯項目時用（例：拜香輪值的人報到「初一十五班」，統計就會算成上課）。出席、陪同、身分都照舊，可以在操作紀錄還原。</p>
+      <fieldset class="form-block"><legend>要換的人（${esc(Fmt.shortDate(date))}・${esc(d.name)}）</legend>
+        <label class="check"><input type="checkbox" data-all checked> <b>全部</b></label>
+        ${list.map((s) => `<label class="check"><input type="checkbox" data-pick="${esc(s.id)}" checked> ${esc(s.name)}${s.attend === '未到' ? '<span class="tag tag-warn">未到</span>' : ''}</label>`).join('')}
+      </fieldset>
+      <label class="form-row"><span>換到</span><select class="input" data-to disabled><option>讀取同一天的項目中⋯</option></select></label>
+      <label class="check" data-notice-row hidden><input type="checkbox" data-to-signup> <span>這筆是<b>公告型</b>，同意改成<b>報名型</b>（家人們會看到報名名單和人數）</span></label>
+      <p class="form-error" data-err hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-primary btn-block" data-go disabled>換過去</button>
+        <button type="button" class="btn btn-block" data-close>取消</button>
+      </div>`);
+    const $ = (sel) => m.el.querySelector(sel);
+    const err = $('[data-err]');
+    const showErr = (t) => { err.textContent = t; err.hidden = !t; };
+    $('[data-close]').addEventListener('click', () => m.close());
+    const picks = () => [...m.el.querySelectorAll('[data-pick]')];
+    $('[data-all]').addEventListener('change', (e) => picks().forEach((x) => { x.checked = e.target.checked; }));
+    let others = [];
+    try {
+      const ev = await Api.getEvents(date, date);
+      others = (ev.duties || []).filter((x) => x.id !== d.id && x.start <= date && (x.end || x.start) >= date);
+    } catch (e) {
+      showErr('讀不到同一天的項目：' + (e.message || '請稍後再試'));
+      return;
+    }
+    const sel = $('[data-to]');
+    const go = $('[data-go]');
+    if (!others.length) { sel.innerHTML = '<option>這天沒有其他項目</option>'; return; }
+    // 名稱裡有合併顯示文字的（例：拜香輪值）排前面
+    const hit = (x) => d.merge && x.name.indexOf(d.merge) !== -1 ? 0 : 1;
+    others.sort((a, b) => hit(a) - hit(b));
+    sel.innerHTML = others.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}${x.mode === '公告型' ? '（公告型）' : ''}・${esc(x.category || '勤務')}</option>`).join('');
+    sel.disabled = false;
+    go.disabled = false;
+    const sync = () => { const x = others.find((o) => o.id === sel.value); $('[data-notice-row]').hidden = !(x && x.mode === '公告型'); };
+    sel.addEventListener('change', sync);
+    sync();
+    go.addEventListener('click', async () => {
+      const ids = picks().filter((x) => x.checked).map((x) => x.dataset.pick);
+      const to = others.find((o) => o.id === sel.value);
+      if (!ids.length) return showErr('請勾要換的人');
+      if (to.mode === '公告型' && !$('[data-to-signup]').checked) return showErr('「' + to.name + '」是公告型，請先勾「同意改成報名型」');
+      showErr('');
+      go.disabled = true;
+      go.textContent = '換過去中⋯';
+      try {
+        const r = await Api.admin('adminMoveSignups', { ids, to: to.id, toSignup: to.mode === '公告型' });
+        m.close();
+        dutyPage.flash = notice('success', `已換到「${r.toName}」${r.moved.length} 位`,
+          (r.moved.join('、') || '') + (r.dup.length ? `；${r.dup.join('、')} 那邊已經有，這邊取消` : '') + (r.changedMode ? '；那筆已改成報名型' : ''));
+        afterChange();
+      } catch (e) {
+        if (guard(e)) { m.close(); return; }
+        showErr(e.message || '換不過去');
+        go.disabled = false;
+        go.textContent = '換過去';
       }
     });
   }

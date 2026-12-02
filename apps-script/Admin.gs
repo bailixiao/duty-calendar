@@ -186,7 +186,9 @@ function adminRestore_(body) {
       back.forEach(function (mv) {
         var row = findById_(signups, '報名ID', mv.id);
         if (!row || row['狀態'] === '已取消') { warnings.push('有一筆報名已經取消，沒有放回去'); return; }
-        updateRow_(SHEETS.SIGNUPS, row, { '日期': mv.date, '了愿項目ID': mv.positionId, '更新時間': now });
+        var back = { '日期': mv.date, '了愿項目ID': mv.positionId, '更新時間': now };
+        if (mv.dutyId) back['勤務ID'] = mv.dutyId; // 換到同一天另一個項目的（2026/12/2）：換回原本的勤務
+        updateRow_(SHEETS.SIGNUPS, row, back);
         touched.push(row);
       });
     } else {
@@ -390,6 +392,7 @@ function adminRun_(body) {
     case 'adminStatsGroupsSave': return adminStatsGroupsSave_(body);
     case 'adminAssignGroups': return adminAssignGroups_(body);
     case 'adminSplitSignup': return adminSplitSignup_(body);
+    case 'adminMoveSignups': return adminMoveSignups_(body);
     case 'adminMergeMembers': return adminMergeMembers_(body);
     case 'adminImportMembers': return adminImportMembers_(body);
     case 'adminSameNameSignups': return adminSameNameSignups_();

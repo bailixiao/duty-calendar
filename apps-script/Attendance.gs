@@ -237,6 +237,76 @@ function adminSplitSignup_(body) {
   });
 }
 
+/**
+ * 報名換到同一天的另一個項目（2026/12/2）：例如拜香輪值的人報到合併卡片上面的初一十五班，統計就算成上課。
+ * body = { ids: [報名ID], to: 勤務ID, toSignup: true（那筆是公告型時，同意改成報名型） }
+ *   - 這幾筆要是同一個勤務、同一天、有效的；那一筆的日期要包含這一天。
+ *   - 了愿項目：同名的優先，沒有就第一個；那一筆沒有了愿項目就加一個「出勤」（教育、道務寫「參加」）。
+ *   - 出席、陪同、身分、佛堂、註記都照舊。那一筆同一天已經有這個人的：這筆取消，不重複。
+ *   - 每筆記一則「換項目」操作紀錄，可以還原（換回原本的勤務、項目）。
+ */
+function adminMoveSignups_(body) {
+  var ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+  if (!ids.length) throw new ApiError_('BAD_REQUEST', '請勾要換的人');
+  if (ids.length > 200) throw new ApiError_('BAD_REQUEST', '一次最多 200 筆');
+  return withSignupLock_(function () {
+    var signups = readTable_(SHEETS.SIGNUPS);
+    var rows = ids.map(function (id) { return findActiveSignup_(signups, id); });
+    var fromId = rows[0]['勤務ID'], date = rows[0]['日期'];
+    if (rows.some(function (r) { return r['勤務ID'] !== fromId || r['日期'] !== date; })) throw new ApiError_('BAD_REQUEST', '要換的報名要是同一個勤務、同一天的');
+    var duties = readTable_(SHEETS.DUTIES);
+    var from = findById_(duties, '勤務ID', fromId);
+    var to = findById_(duties, '勤務ID', String(body.to || ''));
+    if (!to) throw new ApiError_('NOT_FOUND', '找不到要換過去的項目，請重新整理');
+    if (to['勤務ID'] === fromId) throw new ApiError_('BAD_REQUEST', '要換到另一個項目');
+    if (date < to['開始日'] || date > (to['結束日'] || to['開始日'])) throw new ApiError_('VALIDATION', '「' + to['名稱'] + '」那天（' + shortDate_(date) + '）沒有');
+    var now = nowString_();
+    var changedDuty = '';
+    var newPos = false;
+    if (to['模式'] === '公告型') {
+      if (!body.toSignup) throw new ApiError_('VALIDATION', '「' + to['名稱'] + '」是公告型，要先同意改成報名型');
+      updateRow_(SHEETS.DUTIES, to, { '模式': '報名型' });
+      changedDuty = '（公告型改成報名型）';
+    }
+    var allPos = readTable_(SHEETS.POSITIONS);
+    var positions = allPos.filter(function (p) { return p['勤務ID'] === to['勤務ID']; });
+    if (!positions.length) {
+      var cat = dutyCategory_(to);
+      var p = positionRow_({ '了愿項目名稱': cat === '勤務' ? '出勤' : '參加', '時段': '', '最少': 0, '最多': '' }, to['勤務ID']);
+      appendRows_(SHEETS.POSITIONS, [p]);
+      positions = [p];
+      newPos = true;
+    }
+    var posName = function (id) { var p = findById_(allPos, '了愿項目ID', id); return p ? cleanText_(p['了愿項目名稱']) : ''; };
+    var have = {};
+    signups.forEach(function (s) { if (s['勤務ID'] === to['勤務ID'] && s['日期'] === date && s['狀態'] !== '已取消') have[normalizeName_(s['姓名']) + '|' + (s['佛堂'] || '')] = true; });
+    var moved = [], dup = [];
+    var logs = [];
+    rows.forEach(function (r) {
+      var k = normalizeName_(r['姓名']) + '|' + (r['佛堂'] || '');
+      if (have[k]) {
+        updateRow_(SHEETS.SIGNUPS, r, { '狀態': '已取消', '更新時間': now });
+        logs.push({ '時間': now, '動作': '取消', '報名ID': r['報名ID'], '內容摘要': r['姓名'] + '｜' + date + '｜' + from['名稱'] + '｜「' + to['名稱'] + '」已經有，這筆取消' + adminTag_(), '還原用的前一版資料': '' });
+        dup.push(r['姓名']);
+        return;
+      }
+      have[k] = true;
+      var name = posName(r['了愿項目ID']);
+      var pos = positions.filter(function (p) { return cleanText_(p['了愿項目名稱']) === name; })[0] || positions[0];
+      var back = { id: r['報名ID'], date: date, positionId: r['了愿項目ID'], dutyId: fromId };
+      updateRow_(SHEETS.SIGNUPS, r, { '勤務ID': to['勤務ID'], '了愿項目ID': pos['了愿項目ID'], '更新時間': now });
+      logs.push({ '時間': now, '動作': '換項目', '報名ID': r['報名ID'], '內容摘要': r['姓名'] + '｜' + date + '｜' + from['名稱'] + ' → ' + to['名稱'] + changedDuty + adminTag_(), '還原用的前一版資料': JSON.stringify({ moves: [back] }) });
+      moved.push(r['姓名']);
+    });
+    if (logs.length) appendRows_(SHEETS.LOGS, logs);
+    SpreadsheetApp.flush();
+    invalidateTable_(SHEETS.SIGNUPS);
+    if (changedDuty) invalidateTable_(SHEETS.DUTIES);
+    if (newPos) invalidateTable_(SHEETS.POSITIONS);
+    return { to: to['勤務ID'], toName: to['名稱'], date: date, moved: moved, dup: dup, changedMode: !!changedDuty };
+  });
+}
+
 // =====================================================================
 // 出席確認（2026/11/24）：活動過了，管理者看過名單（沒來的改未到、有來沒報名的補登）就算「確認好了」，
 // 統計、關懷名單、年度報表才準。指令碼屬性 ATTEND_OK ＝ { 勤務ID|日期: { by, at } }（只留 60 天）。

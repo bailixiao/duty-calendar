@@ -85,7 +85,7 @@ var ADMIN_READ_ACTIONS = ['adminPing', 'adminLogout', 'adminMe', 'adminRecent', 
   'adminDutyList', 'adminDutyForEdit', 'adminStats', 'adminMembers', 'adminGroups', 'adminGoals', 'adminVenue', 'adminVenueStats', 'adminPushList', 'adminFaq', 'adminRepairs', 'adminRecentSignups', 'adminSignupDigestWatch', 'adminNoticeTail', 'adminHqInbox', 'adminHqWatch', 'adminEduCareList', 'adminAttendPending', 'adminTodo', 'adminSiteReportList'];
 // 依勤務類別判斷的寫入（勤務／道務／教育帳號只能動自己類別）
 var ADMIN_CATEGORY_ACTIONS = ['adminCancel', 'adminReschedule', 'adminRestore', 'adminCreateDuties', 'adminUpdateDuty',
-  'adminDeleteDuty', 'adminSetAttendance', 'adminAddAttendee', 'adminDraftFromImages', 'adminUpdateStatsSheet', 'adminSetTeachers', 'adminSaveGoals', 'adminVenueDecide', 'adminVenueEdit', 'adminVenueConvert', 'adminGridMove', 'adminGridNote', 'adminPushSave', 'adminPushDelete', 'adminAutoPushSave', 'adminRollcallLink', 'adminReportLink', 'adminImportAttendance', 'adminSetMemberExtra', 'adminSplitSignup', 'adminSetPinned', 'adminChangePosition', 'adminAdjustPositions', 'adminHqSeen', 'adminHqPublish', 'adminHqPublishMany', 'adminHqDecline', 'adminHqTakeDown', 'adminHqReplySeen', 'adminEduCare', 'adminEduCareClaim', 'adminStatsGroupsSave', 'adminAttendOk'];
+  'adminDeleteDuty', 'adminSetAttendance', 'adminAddAttendee', 'adminDraftFromImages', 'adminUpdateStatsSheet', 'adminSetTeachers', 'adminSaveGoals', 'adminVenueDecide', 'adminVenueEdit', 'adminVenueConvert', 'adminGridMove', 'adminGridNote', 'adminPushSave', 'adminPushDelete', 'adminAutoPushSave', 'adminRollcallLink', 'adminReportLink', 'adminImportAttendance', 'adminSetMemberExtra', 'adminSplitSignup', 'adminMoveSignups', 'adminSetPinned', 'adminChangePosition', 'adminAdjustPositions', 'adminHqSeen', 'adminHqPublish', 'adminHqPublishMany', 'adminHqDecline', 'adminHqTakeDown', 'adminHqReplySeen', 'adminEduCare', 'adminEduCareClaim', 'adminStatsGroupsSave', 'adminAttendOk'];
 
 // 成員、分組的編輯動作，與可以編輯的帳號（總管理者另外全部可以）
 var PEOPLE_EDIT_ACTIONS = ['adminSaveMember', 'adminDeleteMember', 'adminMemberCandidates', 'adminAddMembers', 'adminMergeNames', 'adminClearCandidates',
@@ -106,6 +106,8 @@ function targetDuties_(body) {
   switch (body.action) {
     case 'adminCancel': case 'adminReschedule': case 'adminChangePosition': case 'adminAdjustPositions': case 'adminSetAttendance': case 'adminRestore': case 'adminGridMove': case 'adminGridNote':
       return [dutyOfSignup_(body.signupId)];
+    case 'adminMoveSignups': // 兩邊的勤務都要是自己類別的
+      return [dutyOfSignup_((body.ids || [])[0]), findDutyById_(body.to)];
     case 'adminAddAttendee':
       return [findDutyById_(body.dutyId)];
     case 'adminUpdateDuty': // 同名勤務一次改：一起改的那些也要檢查
