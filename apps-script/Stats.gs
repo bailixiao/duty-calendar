@@ -19,12 +19,20 @@ function statsEvents_() {
   // 報名沒有身分（例：匯入的舊出勤）：用成員名單上目前的身分（同名只有一位時）
   var memberIdentity = {};
   var memberCount = {};
+  var outside = {}; // 外組線（2026/12/2）：名字 → [佛堂]；不算統計、關懷名單
   readTableCached_(SHEETS.MEMBERS).forEach(function (m) {
     if (!m['姓名'] || m['待確認'] === '是') return;
     var n = normalizeName_(m['姓名']);
     memberCount[n] = (memberCount[n] || 0) + 1;
     if (m['身分']) memberIdentity[n] = m['身分'];
+    if (m['外組線'] === '是') (outside[n] = outside[n] || []).push(m['佛堂'] || '');
   });
+  // 同名只有一位＝就是他；同名好幾位：報名的佛堂和外組線那位一樣才算
+  var isOutside = function (s) {
+    var n = normalizeName_(s['姓名']);
+    if (!outside[n]) return false;
+    return memberCount[n] === 1 || (!!s['佛堂'] && outside[n].indexOf(s['佛堂']) !== -1);
+  };
   var identityOf = function (s) {
     if (s['身分']) return s['身分'];
     var n = normalizeName_(s['姓名']);
@@ -34,6 +42,7 @@ function statsEvents_() {
     if (s['狀態'] === '已取消' || !s['日期'] || s['日期'] > today) return;
     var duty = duties[s['勤務ID']];
     if (!duty || statsExcluded_(duty)) return; // 活動、天道加披只記錄參加者，不算統計
+    if (isOutside(s)) return; // 外組線的不算統計
     var key = s['勤務ID'] + '|' + s['日期'];
     var ev = byKey[key];
     if (!ev) {

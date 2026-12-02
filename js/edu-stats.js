@@ -168,7 +168,7 @@
    */
   function ageClasses(members, courses, today, stageOf) {
     const y = Number(String(today).slice(0, 4));
-    const list = (members || []).filter((m) => m.active !== false && !m.pending && m.name);
+    const list = (members || []).filter((m) => m.active !== false && !m.pending && !m.outside && m.name); // 外組線不算
     const byName = new Map();
     list.forEach((m) => { byName.set(m.name, m); (m.aliases || []).forEach((a) => { if (!byName.has(a)) byName.set(a, m); }); });
     const info = (m) => {

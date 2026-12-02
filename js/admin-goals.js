@@ -48,7 +48,7 @@
   function memberCounts(members, temple) {
     const out = { 壇辦: 0, 清口: 0, 道親: 0, 未求道: 0 };
     (members || []).forEach((m) => {
-      if (!m.active || m.pending || (m.overseas || m.temple || '') !== temple) return;
+      if (!m.active || m.pending || m.outside || (m.overseas || m.temple || '') !== temple) return; // 外組線不算
       if (out[m.identity] !== undefined) out[m.identity] += 1;
       if (m.vegetarian) out['清口'] += 1;
     });
@@ -216,13 +216,13 @@
 
     /** 成員人數的說明與「一次填佛堂」 */
     function templeNote() {
-      const no = members.filter((m) => m.active && !m.pending && !m.temple && !m.overseas).length;
+      const no = members.filter((m) => m.active && !m.pending && !m.outside && !m.temple && !m.overseas).length;
       return `<p class="hint gc-members-hint">卡片下方是成員名單上這個佛堂的人數（啟用中；清口＝已清口的人；國外的人算在國外那張卡片）。${no ? `還有 <strong>${no} 位</strong>成員沒有填佛堂，不會算進去。` : ''}
         ${canEdit ? '<button type="button" class="btn btn-small no-print" data-fill-temple>一次填佛堂</button>' : ''}</p>`;
     }
 
     function fillTemples() {
-      const all = members.filter((m) => m.active && !m.pending).sort((a, b) => Fmt.byStroke(a.name, b.name));
+      const all = members.filter((m) => m.active && !m.pending && !m.outside).sort((a, b) => Fmt.byStroke(a.name, b.name));
       const optionsOf = (cur) => ['<option value="">（還沒填）</option>'].concat(temples.concat(cur && temples.indexOf(cur) === -1 ? [cur] : [])
         .map((t) => `<option value="${esc(t)}"${t === cur ? ' selected' : ''}>${esc(t)}</option>`)).join('');
       const md = Modal.open(`

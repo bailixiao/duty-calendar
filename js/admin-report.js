@@ -89,7 +89,7 @@
       extra.goals = goals.items.filter((k) => tot[k].target !== null).map((k) => ({ item: k, target: tot[k].target, current: tot[k].current, rate: tot[k].rate }));
     }
     if (members && members.members) {
-      const act = members.members.filter((m) => m.active && !m.pending);
+      const act = members.members.filter((m) => m.active && !m.pending && !m.outside); // 外組線不算
       const dao = act.filter((m) => m.identity === '道親');
       const ages = StatsCalc.ageStats(act.filter((m) => !m.overseas));
       const all = ages.find((r) => r.group === '全部') || {};

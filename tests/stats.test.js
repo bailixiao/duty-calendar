@@ -195,3 +195,23 @@ test('感謝排行榜：近三個月、出席的勤務依次數排，未到不�
   b = env.get({ action: 'thanks' }).data;
   assert.equal(b.list.length, 0);
 });
+
+test('外組線（2026/12/2）：成員勾外組線，出席照記但統計不算；成員資料回傳 outside', () => {
+  const { env, call, ev } = setup();
+  const saved = call('adminSaveMember', { member: { name: '測試外', identity: '道親', groups: {}, note: '', active: true, outside: true } });
+  assert.equal(saved.ok, true, JSON.stringify(saved.error));
+  const m = call('adminMembers').data.members.find((x) => x.name === '測試外');
+  assert.equal(m.outside, true);
+  const vol = ev.find((d) => d.name === '彌勒山志工輪值' && d.start === '2026-10-13');
+  const r = env.post({ action: 'signup', dutyId: vol.id, positionId: vol.positions[0].id, dates: ['2026-10-13'], entries: [{ name: '測試甲', identity: '壇辦' }, { name: '測試外', identity: '道親' }] });
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  env.clock.now = Date.UTC(2026, 9, 20, 2);
+  let e = call('adminStats').data.events[0];
+  assert.deepEqual(e.tan, ['測試甲']);
+  assert.deepEqual(e.dao, []);
+  // 取消外組線：又算進來
+  call('adminSaveMember', { row: m.row, original: '測試外', member: { name: '測試外', identity: '道親', groups: {}, note: '', active: true, outside: false } });
+  env.onEdit();
+  e = call('adminStats').data.events[0];
+  assert.deepEqual(e.dao, ['測試外']);
+});

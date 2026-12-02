@@ -24,7 +24,7 @@ function saveFamilyFillLinks_(o) {
 
 /** 這位成員在不在這個佛堂的填寫名單上 */
 function familyFillMember_(m, temple) {
-  return !!m && !!m['姓名'] && m['啟用中'] !== '否' && m['待確認'] !== '是' && cleanText_(m['佛堂']) === temple;
+  return !!m && !!m['姓名'] && m['啟用中'] !== '否' && m['待確認'] !== '是' && m['外組線'] !== '是' && cleanText_(m['佛堂']) === temple; // 外組線的不用本區補資料
 }
 
 function familyFillJson_(token, l) {

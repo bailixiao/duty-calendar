@@ -68,6 +68,7 @@ function adminSaveMember_(body) {
     if (input.birth !== undefined) { var bi = birthInput_(input.birth); values['出生年'] = bi.year; values['生日'] = bi.md; }
     if (input.temple !== undefined) values['佛堂'] = temple;
     if (input.overseas !== undefined) values['國外'] = input.overseas || '';
+    if (input.outside !== undefined) values['外組線'] = input.outside ? '是' : ''; // 外組線（2026/12/2）
     if (input.aliases !== undefined) {
       var aliases = (Array.isArray(input.aliases) ? input.aliases : splitAliases_(input.aliases)).map(normalizeName_).filter(function (a, i, arr) { return a && a !== name && arr.indexOf(a) === i; });
       var clash = aliasClash_(rows, row, aliases);
@@ -387,7 +388,7 @@ function memberToJson_(m) {
     vegetarian: m['清口'] === '是', birthYear: by || '', age: by ? Number(todayString_().slice(0, 4)) - by : '', temple: m['佛堂'] || '', aliases: splitAliases_(m['別名']), overseas: m['國外'] || '', careNote: m['成全紀錄'] || '',
     parents: splitAliases_(m['父母']), school: m['學校'] || '', interest: m['興趣'] || '', birthday: m['生日'] || '',
     photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }),
-    showAlias: m['顯示別名'] === '是' }; // 照片只在後台（2026/11/30）
+    showAlias: m['顯示別名'] === '是', outside: m['外組線'] === '是' }; // 照片只在後台（2026/11/30）
 }
 
 /** 以列號找資料並核對原本的值（姓名或組名），不符代表資料已被移動或修改 */

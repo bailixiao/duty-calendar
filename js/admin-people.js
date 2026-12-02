@@ -341,7 +341,7 @@
   const isStudent = (m) => !!m.birthYear && Family.isStudent(m.birthYear); // 國小～大學（2026/11/30 修好：學齡前不算學生）
   const MISSING = [['temple', '沒填佛堂', (m) => !m.temple], ['age', '沒填生日（出生年）', (m) => m.age === '' || m.age === undefined || m.age === null], ['identity', '沒填身分', (m) => !m.identity],
     ['school', '學生沒填學校', (m) => isStudent(m) && !String(m.school || '').trim()], ['birthday', '生日沒填月日', (m) => !!m.birthYear && !m.birthday, true]];
-  const missingOf = (m) => MISSING.filter(([, , f, optional]) => !optional && f(m));
+  const missingOf = (m) => m.outside ? [] : MISSING.filter(([, , f, optional]) => !optional && f(m)); // 外組線的不用補（2026/12/2）
   const missingTags = (m) => MISSING.filter(([k, , f]) => f(m) && (memberState.missing === 'any' ? !MISSING.find((x) => x[0] === k)[3] : k === memberState.missing || !MISSING.find((x) => x[0] === k)[3]));
   const IDENTITY_ORDER = [['點傳師', '點傳師'], ['壇辦', '壇辦'], ['道親', '道親'], ['未求道', '未求道'], ['', '未填身分']];
   const SHORT = {}; // 篩選按鈕的短名稱（2026/11/22 起「未填身分」寫完整，才不會以為是沒填佛堂、年齡）
@@ -359,6 +359,8 @@
     memberList = data.members;
     const counts = { active: data.members.filter((m) => m.active).length };
     counts.inactive = data.members.length - counts.active;
+    counts.outside = data.members.filter((m) => m.outside).length;
+    if (memberState.filter === 'outside' && !counts.outside) memberState.filter = 'active';
     const pendingList = data.members.filter((m) => m.pending);
     const isSuper = canEditPeople(); // 總管理者、道務、教育帳號可以編輯成員
     if (memberState.filter === 'pending' && !pendingList.length) memberState.filter = 'active';
@@ -372,11 +374,12 @@
           ${pendingList.length ? `<option value="pending"${memberState.filter === 'pending' ? ' selected' : ''}>🆕 待確認（${pendingList.length}）</option>` : ''}
           <option value="active"${memberState.filter === 'active' ? ' selected' : ''}>啟用中（${counts.active}）</option>
           <option value="inactive"${memberState.filter === 'inactive' ? ' selected' : ''}>已停用（${counts.inactive}）</option>
+          ${counts.outside ? `<option value="outside"${memberState.filter === 'outside' ? ' selected' : ''}>🔗 外組線（${counts.outside}）</option>` : ''}
           <option value="all"${memberState.filter === 'all' ? ' selected' : ''}>全部（${data.members.length}）</option>
         </select>
         <select class="input" data-missing aria-label="還沒填的資料">
           <option value="">資料：全部</option>
-          ${MISSING.map(([k, label, f]) => `<option value="${k}"${memberState.missing === k ? ' selected' : ''}>${label}（${data.members.filter((m) => m.active && f(m)).length}）</option>`).join('')}
+          ${MISSING.map(([k, label, f]) => `<option value="${k}"${memberState.missing === k ? ' selected' : ''}>${label}（${data.members.filter((m) => m.active && !m.outside && f(m)).length}）</option>`).join('')}
           <option value="any"${memberState.missing === 'any' ? ' selected' : ''}>有任何一項沒填（${data.members.filter((m) => m.active && missingOf(m).length).length}）</option>
         </select>
         <input class="input" type="search" data-q placeholder="搜尋姓名、${esc(window.SITE.temple)}或組別" value="${esc(memberState.q)}">
@@ -396,7 +399,7 @@
     };
     const card = (m) => `
           <li><button type="button" class="person-card${m.active ? '' : ' is-inactive'}" data-row="${m.row}">
-            <span class="person-card-name">${window.MemberPhotos ? MemberPhotos.avatar(m) : ''}${cardName(m)}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}
+            <span class="person-card-name">${window.MemberPhotos ? MemberPhotos.avatar(m) : ''}${cardName(m)}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}${m.outside ? '<span class="tag tag-outside">🔗 外組線</span>' : ''}
               ${m.identity ? `<span class="tag">${esc(m.identity)}</span>` : '<span class="tag tag-warn">未填身分</span>'}
               ${m.active ? '' : '<span class="tag">已停用</span>'}${m.pending ? '<span class="tag tag-warn">待確認</span>' : ''}${m.identity === '道親' && m.vegetarian ? '<span class="tag">🥬 清口</span>' : ''}${m.age !== '' && m.age !== undefined ? `<span class="tag">${m.age} 歲</span>` : ''}${m.birthday ? `<span class="tag">🎂 ${Number(m.birthday.slice(0, 2))}/${Number(m.birthday.slice(3))}</span>` : ''}${famTags(m)}${memberState.missing ? missingTags(m).filter(([k]) => k !== 'identity').map(([, label]) => `<span class="tag tag-warn">${label.replace('沒填', '未填')}</span>`).join('') : ''}</span>
             <span class="person-card-meta">${esc(GROUP_TYPES.filter((t) => m.groups[t]).map((t) => `${t.replace('組', '')}：${m.groups[t]}`).join('・') || '未分組')}${m.note ? '・' + esc(m.note) : ''}</span>
@@ -407,6 +410,8 @@
       const base = data.members.filter((m) => {
         if (memberState.filter === 'active' && !m.active) return false;
         if (memberState.filter === 'inactive' && m.active) return false;
+        if (memberState.filter === 'outside' && !m.outside) return false;
+        if (memberState.missing && m.outside) return false;
         if (memberState.missing === 'any' ? !missingOf(m).length : (memberState.missing && !MISSING.find(([k]) => k === memberState.missing)[2](m))) return false;
         return !q || m.name.indexOf(q) !== -1 || (m.aliases || []).some((a) => a.indexOf(q) !== -1) || (m.temple || '').indexOf(q) !== -1 || GROUP_TYPES.some((t) => (m.groups[t] || '').indexOf(q) !== -1);
       });
@@ -551,6 +556,7 @@
         <label class="form-row"><span>興趣、其他（選填）</span><input class="input" name="interest" maxlength="200" value="${esc(v.interest || '')}" placeholder="例：畫畫、打鼓、喜歡幫忙"></label>
       </fieldset>
       <label class="form-row"><span>備註</span><input class="input" name="note" value="${esc(v.note)}"></label>
+      <label class="check"><input type="checkbox" name="outside"${v.outside ? ' checked' : ''}> 🔗 外組線（不是本區的人，例如出遊邀請一起來同樂）：可以報名、名字照樣提示，但統計、關懷名單、成員人數、年齡統計都不算</label>
       <label class="check"><input type="checkbox" name="active"${v.active ? ' checked' : ''}> 啟用中（取消勾選＝停用）</label>`,
     async (f) => {
       const g = {};
@@ -558,7 +564,7 @@
       await Api.admin('adminSaveMember', {
         row: m ? m.row : undefined, original: m ? m.name : undefined,
         member: { name: f.elements.name.value, identity: f.querySelector('input[name=identity]:checked').value, groups: g, note: f.elements.note.value, active: f.elements.active.checked,
-          birth: birthChanged(f, v), temple: f.elements.temple.value, parents: f.elements.parents.value, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, showAlias: f.elements.showAlias.checked, overseas: f.querySelector('input[name=overseas]:checked') ? f.querySelector('input[name=overseas]:checked').value : undefined, vegetarian: f.querySelector('input[name=identity]:checked').value === '道親' && f.elements.vegetarian.checked }
+          birth: birthChanged(f, v), temple: f.elements.temple.value, parents: f.elements.parents.value, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, showAlias: f.elements.showAlias.checked, outside: f.elements.outside.checked, overseas: f.querySelector('input[name=overseas]:checked') ? f.querySelector('input[name=overseas]:checked').value : undefined, vegetarian: f.querySelector('input[name=identity]:checked').value === '道親' && f.elements.vegetarian.checked }
       });
       notice(AdminPage.notice('success', m ? '已存檔' : '已新增成員', f.elements.name.value.trim()));
       afterWrite(reload);
@@ -1070,7 +1076,7 @@
   function renderYouth(body, guard, data, stale, reload) {
     memberList = data.members;
     const today = data.today || new Date().toISOString().slice(0, 10);
-    const all = data.members.filter((m) => m.active && !m.pending);
+    const all = data.members.filter((m) => m.active && !m.pending && !m.outside); // 外組線不算
     const fam = Family.generations(data.members);
     const rows = all.map((m) => ({ m, f: fam.get(m), st: Family.schoolStage(m.birthYear, today) }));
     const kids = rows.filter((r) => r.f.shownGen >= 2 || r.st);
@@ -1166,7 +1172,7 @@
     let made = [];
     // 每個佛堂還缺資料的人數（和成員頁「資料：有任何一項沒填」一樣，不算沒填佛堂）
     const missCount = {};
-    (members || []).filter((m) => m.active && !m.pending && m.temple).forEach((m) => {
+    (members || []).filter((m) => m.active && !m.pending && !m.outside && m.temple).forEach((m) => {
       if (Family.missingOf(m).some((x) => !x.optional)) missCount[m.temple] = (missCount[m.temple] || 0) + 1;
     });
     let picked = null; // 勾了哪些佛堂（第一次：還缺資料、還沒有連結的）

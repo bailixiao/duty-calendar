@@ -59,7 +59,7 @@
     const m0 = md(today);
     const y = Number(today.slice(0, 4));
     const acad = acadOf(today);
-    const list = (members || []).filter((m) => m && m.name && m.active !== false && !m.pending);
+    const list = (members || []).filter((m) => m && m.name && m.active !== false && !m.pending && !m.outside); // 外組線不算
     const info = list.map((m) => {
       const st = m.birthYear ? stageOf(m.birthYear, today) : null;
       const age = m.birthYear ? y - Number(m.birthYear) : '';

@@ -1421,7 +1421,7 @@ select.input { appearance: auto; }
 .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 .checks-col { flex-direction: column; margin-bottom: 12px; }
 .check { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; cursor: pointer; }
-.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
 
 .pos-edit { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
 
@@ -2667,6 +2667,7 @@ button.veg-chip:hover { border-color: var(--ok); }
 .age-fill-row small { margin-left: 6px; color: var(--ink-2); }
 .name-temple { margin-left: 6px; font-size: .85rem; color: var(--ink-2); font-weight: 400; }
 .tag-temple { background: var(--notice-soft); color: var(--notice); }
+.tag-outside { background: transparent; color: var(--muted); border: 1px dashed currentColor; }
 .edu-class-teachers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; }
 .edu-class-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .edu-class-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 1.05rem; }

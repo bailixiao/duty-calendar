@@ -27,7 +27,7 @@
     }
   }
 
-  const active = () => st.members.filter((m) => m.active && !m.pending);
+  const active = () => st.members.filter((m) => m.active && !m.pending && !m.outside); // 外組線不算（2026/12/2）
 
   function draw() {
     if (!st.vegBox.isConnected) return;
