@@ -82,16 +82,17 @@
       // 應到（2026/11/27）：教育的課，班上的學生（這段期間來過的）從第一次來那堂起，每堂都算應到；沒來就算缺席。
       // 匯入的出席表只記有來的人，原本只用「改未到」的人算，出席率會一直是 100%。道務（法會、會議）照舊：出席÷（出席＋未到）。
       let expected = 0;
+      const since = {}; // 這位從哪一天開始算應到（2026/12/2 出缺勤表沒來的格子上底色）
       // 2026/12/1：從他「第一次來這門課」那堂起算（不是這段期間第一次來），一直有來的人這期第一堂沒來也算缺席。
       // 那一堂完全沒有出席紀錄的不算（多半是還沒登記，不是全班都沒來）
       students.forEach((n) => {
         const inGrid = c.sessions.find((x) => grid[n][x.key]);
         const from = [firstEver[c.series + '|' + n], inGrid && inGrid.date].filter(Boolean).sort()[0];
-        if (from) expected += c.sessions.filter((x) => x.date >= from && perSession[x.key] > 0).length;
+        if (from) { since[n] = from; expected += c.sessions.filter((x) => x.date >= from && perSession[x.key] > 0).length; }
       });
       const teachers = [...new Set(c.sessions.flatMap((s) => s.teachers))];
       return {
-        name: c.name, nature: c.nature, sessions: c.sessions, students, grid, present, absent, perStudent, perSession, teachers,
+        name: c.name, nature: c.nature, sessions: c.sessions, students, grid, present, absent, perStudent, perSession, teachers, since,
         avg: c.sessions.length ? Math.round((present / c.sessions.length) * 10) / 10 : 0,
         expected: category === '教育' ? expected : present + absent,
         rate: category === '教育' ? (expected ? present / expected : null) : present + absent ? present / (present + absent) : null

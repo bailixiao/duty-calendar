@@ -148,6 +148,8 @@ test('教育的出席率（2026/12/1）：從第一次來這門課起算，不�
   // 只看 10 月起：乙 9 月就來了，10/3 沒來要算缺席（應到 3）；丙 10/17 才第一次來（應到 2）；甲 3
   const c = E.summarize(sessions, events, (d) => d >= '2026-10-01').courses[0];
   assert.deepEqual([c.present, c.expected], [6, 8]);
+  // since：出缺勤表「沒來」的格子從這天起算（2026/12/2）
+  assert.deepEqual([c.since['測試乙'], c.since['測試丙']], ['2026-09-19', '2026-10-17']);
   // 9 月以前來過、這段期間都沒來的人不算學生，也不算應到
   const later = E.summarize(sessions, events, (d) => d >= '2026-11-01').courses[0];
   assert.deepEqual([later.students.slice().sort(), later.present, later.expected], [['測試丙', '測試甲'].sort(), 2, 2]);

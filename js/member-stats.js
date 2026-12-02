@@ -27,6 +27,17 @@
     }
   }
 
+  /** 🥬 清口比例圈（2026/12/2）：已清口（綠）、可成全（黃）、還沒（灰） */
+  function vegRing(yes, cand, rest, min) {
+    const all = yes + cand + rest;
+    if (!all) return '';
+    const a = (yes / all) * 100, b = ((yes + cand) / all) * 100;
+    return `<div class="veg-ring-box">
+        <div class="veg-ring" role="img" aria-label="道親 ${all} 位：已清口 ${yes} 位、可成全清口 ${cand} 位、還沒清口 ${rest} 位" style="background:conic-gradient(var(--ok) 0 ${a.toFixed(1)}%, #e0a040 ${a.toFixed(1)}% ${b.toFixed(1)}%, var(--line) ${b.toFixed(1)}% 100%)"><span>${Math.round(a)}%<small>已清口</small></span></div>
+        <ul class="veg-legend"><li><i class="is-yes"></i>已清口 ${yes}</li><li><i class="is-cand"></i>可成全（出席 ${min} 次以上）${cand}</li><li><i class="is-no"></i>還沒清口 ${rest}</li></ul>
+      </div>`;
+  }
+
   const active = () => st.members.filter((m) => m.active && !m.pending && !m.outside); // 外組線不算（2026/12/2）
 
   function draw() {
@@ -76,8 +87,7 @@
     const rest = no.filter((m) => act(m).count < MIN);
     st.vegBox.innerHTML = `
       <h3 class="admin-sub">🥬 道親清口<span class="h2-sub">成員名單上的道親</span></h3>
-      <div class="veg-summary"><button type="button" class="veg-yes-btn" data-veg-yes aria-expanded="${st.vegShowYes}">已清口 ${yes.length} 位 ${st.vegShowYes ? '▴' : '▾'}</button>／道親 ${dao.length} 位（${pct}%）
-        <span class="veg-bar"><span style="width:${pct}%"></span></span></div>
+      <div class="veg-summary">${vegRing(yes.length, cand.length, rest.length, MIN)}<div><button type="button" class="veg-yes-btn" data-veg-yes aria-expanded="${st.vegShowYes}">已清口 ${yes.length} 位 ${st.vegShowYes ? '▴' : '▾'}</button>／道親 ${dao.length} 位（${pct}%）</div></div>
       ${dao.length > 8 ? `<input class="input veg-q" type="search" data-veg-q placeholder="🔍 找名字" value="${esc(st.q)}">` : ''}
       <div class="veg-cols">
         ${st.vegShowYes || q ? `<div class="veg-yes-box"><h4>✅ 已清口（${yes.length}）<span class="h2-sub">點名字看資料</span></h4>${block('yes', yes, true, '還沒有人清口')}</div>` : ''}

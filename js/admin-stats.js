@@ -395,9 +395,11 @@
 
         ${partial ? `<p class="stats-note">本${C.UNIT_NAME[p.unit]}還沒結束：算到今天 ${Number(data.today.slice(5, 7))}/${Number(data.today.slice(8, 10))}；比的是${p.unit === 'year' ? '前一年整年' : C.prevName(p.unit) + '、' + C.lastYearName(p.unit) + '的整' + C.UNIT_NAME[p.unit]}，本${C.UNIT_NAME[p.unit]}的數字之後還會增加。</p>` : ''}
         ${state.eduItemsOpen ? itemsListHtml(courses, L, cat) : ''}
+        ${eduTrendHtml(data, cat, p, picked, L)}
 
         <section class="stats-section">
           <h3 class="admin-sub">各${L.item}${L.person}量<span class="h2-sub">點${L.item}看出缺勤表</span></h3>
+          ${courseBarsHtml(courses, cur, L)}
           ${courses.length ? `<div class="edu-table-wrap"><table class="edu-table">
             <thead><tr><th>${L.item}</th><th>${L.unit}數</th><th>${L.person}</th><th>平均每${L.unit}</th><th>出席率</th><th>${L.staff}</th></tr></thead>
             <tbody>${courses.map((c, i) => `
@@ -411,13 +413,15 @@
 
         ${cur ? `
         <section class="stats-section" data-grid-section>
-          <h3 class="admin-sub">出缺勤表：${esc(cur.name)}<span class="h2-sub">${cat === '教育' ? '✓ 出席・空白＝沒來（第一次來之前的不算）' : '✓ 出席・✗ 未到・空白＝沒報名'}</span></h3>
+          <h3 class="admin-sub">出缺勤表：${esc(cur.name)}<span class="h2-sub">${cat === '教育' ? '✓ 出席・灰底＝沒來・白底＝還沒開始來（不算）' : '✓ 出席・✗ 未到・空白＝沒報名'}</span></h3>
+          ${sessionLineHtml(cur, L)}
           ${cur.students.length ? `<div class="edu-table-wrap"><table class="edu-table edu-grid">
             <thead><tr><th class="edu-sticky">姓名</th>${cur.sessions.map((s) => `<th>${md(s.date)}<small>（${esc(Fmt.weekday(s.date))}）</small></th>`).join('')}<th>出席</th></tr></thead>
             <tbody>${(state.eduGridAll ? cur.students : cur.students.slice(0, GRID_FIRST)).map((n) => `
               <tr><th scope="row" class="edu-sticky">${personHtml(n, '')}</th>${cur.sessions.map((s) => {
                 const v = cur.grid[n][s.key] || '';
-                return `<td class="${v === '✓' ? 'is-here' : v === '✗' ? 'is-away' : ''}">${v}</td>`;
+                const miss = !v && cat === '教育' && cur.since && cur.since[n] && s.date >= cur.since[n] && cur.perSession[s.key] > 0; // 該來沒來（2026/12/2）
+                return `<td class="${v === '✓' ? 'is-here' : v === '✗' ? 'is-away' : miss ? 'is-miss' : ''}"${miss ? ' title="沒來"' : ''}>${v}</td>`;
               }).join('')}<td class="edu-sum">${cur.perStudent[n]}/${cur.sessions.length}</td></tr>`).join('')}</tbody>
             <tfoot><tr><th class="edu-sticky">每${L.unit}出席</th>${cur.sessions.map((s) => `<td>${cur.perSession[s.key]}</td>`).join('')}<td></td></tr></tfoot>
           </table></div>
@@ -480,6 +484,10 @@
       render(body, guard, data, false);
       const sec = body.querySelector('[data-grid-section]');
       if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+    body.querySelectorAll('[data-etrend-pick]').forEach((b) => b.addEventListener('click', () => {
+      state.period = { unit: p.unit, year: Number(b.dataset.y), n: Number(b.dataset.n) };
+      keepPlace(body, '[data-etrend]', () => render(body, guard, data, false));
     }));
     const it = body.querySelector('[data-items-toggle]');
     if (it) it.addEventListener('click', () => { state.eduItemsOpen = !state.eduItemsOpen; render(body, guard, data, false); });
@@ -574,6 +582,7 @@
         return `<div class="edu-class-card age-card">
           <div class="edu-class-head"><strong>${esc(k.name)}</strong><span class="muted">${esc(k.range)}</span></div>
           <div class="age-nums"><span><b>${k.people.length}</b> 位適合</span><span>這段期間有來上課 <b>${k.attended}</b> 位</span></div>
+          ${k.people.length ? `<div class="age-bar" role="img" aria-label="適合的 ${k.people.length} 位裡有來過 ${came} 位"><span class="is-came" style="width:${Math.round((came / k.people.length) * 100)}%"></span></div>` : ''}
           <p class="age-sub">${k.people.length ? `適合的人裡有來過 ${came} 位、還沒來 ${k.people.length - came} 位` : '名單上沒有這個年齡的人'}${k.outside.length ? `；另外 ${k.outside.length} 位有來但不在這個年齡` : ''}</p>
           ${k.people.length || k.outside.length ? `<button type="button" class="btn btn-small no-print" data-age-open="${i}" aria-expanded="${!!open[i]}">${open[i] ? '收起名單 ▴' : '看是哪些人 ▾'}</button>` : ''}
           ${open[i] ? `${people(k.people, true)}${k.outside.length ? `<p class="age-outside">有來上課、不在這個年齡：${k.outside.map((n) => personHtml(n, '')).join('、')}</p>` : ''}
@@ -698,6 +707,99 @@
 
   /** 類別、月季年、上一期下一期的按鈕（一般統計與教育統計共用） */
   // ---------- 📈 道親佔比折線圖（2026/11/23）：和長條圖同樣的期間，虛線是這幾期的平均 ----------
+
+  // ---------- 道務、教育的圖（2026/12/2） ----------
+
+  const shortP = (q) => (q.unit === 'quarter' ? (q.year - 1911) + 'Q' + q.n : q.unit === 'month' ? q.n + '月' : (q.year - 1911) + '年');
+  const pctOf = (v) => (v === null || v === undefined ? '—' : Math.round(v * 100) + '%');
+
+  /**
+   * 簡單的折線圖：points＝[{ x（下面的字）, v（數字，null＝不畫）, cur（目前看的） }]
+   * opts：{ title, note, fmt(v), avg（虛線，可省）, pct（0～1 的比例） }；少於 2 點不畫
+   */
+  function lineSvg(points, opts) {
+    const has = points.map((pt, i) => Object.assign({ i }, pt)).filter((pt) => pt.v !== null && pt.v !== undefined);
+    if (has.length < 2) return '';
+    const n = points.length;
+    const W = 480, H = 220, top = 34, bottom = 30; // 寬度固定：點多時字也不會變太小
+    const vs = has.map((pt) => pt.v).concat(opts.avg !== undefined && opts.avg !== null ? [opts.avg] : []);
+    let lo = Math.min(...vs), hi = Math.max(...vs);
+    if (opts.pct) { lo = Math.max(0, lo - 0.08); hi = Math.min(1, hi + 0.08); } else { const pad = Math.max(1, (hi - lo) * 0.2); lo = Math.max(0, lo - pad); hi += pad; }
+    const X = (i) => (W / n) * (i + 0.5);
+    const Y = (v) => top + (1 - (v - lo) / Math.max(opts.pct ? 0.01 : 1, hi - lo)) * (H - top - bottom);
+    const every = Math.ceil(n / 8); // 點太多：每隔幾個才寫字
+    const showVal = (pt) => pt.cur || n <= 8 || pt.i % every === 0 || pt.i === n - 1;
+    const avg = opts.avg;
+    return `
+          <div class="ratio-line">
+            <p class="ratio-title">${opts.title}${opts.note ? `<small>${opts.note}</small>` : ''}</p>
+            <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.title.replace(/<[^>]+>/g, ''))}：${has.map((pt) => esc(pt.x) + ' ' + opts.fmt(pt.v)).join('、')}">
+              ${avg !== undefined && avg !== null ? `<line x1="0" x2="${W}" y1="${Y(avg).toFixed(1)}" y2="${Y(avg).toFixed(1)}" class="rl-avg"/>` : ''}
+              <polyline points="${has.map((pt) => X(pt.i).toFixed(1) + ',' + Y(pt.v).toFixed(1)).join(' ')}" class="rl-line"/>
+              ${has.map((pt) => `<circle cx="${X(pt.i).toFixed(1)}" cy="${Y(pt.v).toFixed(1)}" r="${pt.cur ? 7 : 5}" class="rl-dot${avg === undefined || avg === null || pt.v >= avg ? ' is-hi' : ' is-lo'}${pt.cur ? ' is-cur' : ''}"/>
+              ${showVal(pt) ? `<text x="${X(pt.i).toFixed(1)}" y="${(Y(pt.v) - 12).toFixed(1)}" text-anchor="middle" class="rl-val${pt.cur ? ' is-cur' : ''}">${opts.fmt(pt.v)}</text>` : ''}`).join('')}
+              ${points.map((pt, i) => (n <= 8 || i % every === 0 || i === n - 1 || pt.cur ? `<text x="${X(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="rl-x${pt.cur ? ' is-cur' : ''}">${esc(pt.x)}</text>` : '')).join('')}
+            </svg>
+          </div>`;
+  }
+
+  /** 📈 最近幾期的人數（長條）與出席率（折線）；點長條換期間 */
+  function eduTrendHtml(data, cat, p, picked, L) {
+    const N = TREND_COUNT[p.unit];
+    const nowP = C.periodOf(p.unit, data.today);
+    const listTo = (end) => Array.from({ length: N }, (_, k) => C.shift(end, k - N + 1));
+    let ps = listTo(nowP);
+    if (!ps.some((q) => q.year === p.year && q.n === p.n)) ps = listTo(p);
+    const rows = ps.map((q) => ({ q, t: EduStats.totals(data.eduSessions || [], data.events, (d) => C.contains(q, d), cat, picked) }));
+    if (rows.filter((r) => r.t.hasData).length < 2) return '';
+    const max = Math.max(1, ...rows.map((r) => r.t.students));
+    const isCur = (q) => q.year === p.year && q.n === p.n;
+    const U = C.UNIT_NAME[p.unit];
+    const pres = rows.reduce((s, r) => s + r.t.present, 0);
+    const base = rows.reduce((s, r) => s + (cat === '教育' ? r.t.expected : r.t.present + r.t.absent), 0);
+    const nowIn = C.contains(nowP, data.today) && rows.some((r) => isCur(r.q) || (r.q.year === nowP.year && r.q.n === nowP.n));
+    return `
+        <section class="stats-section" data-etrend>
+          <h3 class="admin-sub">📈 最近 ${N} ${p.unit === 'month' ? '個月' : U}的${L.person}人數與出席率</h3>
+          <p class="trend-explain">長條＝那一${U}來過的${L.person}（同一人只算 1 位），上面是人數、下面小字是上了幾${L.unit}；折線是出席率。點長條，整頁換成那一${U}。${nowIn ? `最右邊的本${U}還沒結束，之後還會增加。` : ''}</p>
+          <div class="trend etrend">
+            ${rows.map((r, i) => {
+              const h = Math.round((r.t.students / max) * 100);
+              return `<button type="button" class="trend-col${isCur(r.q) ? ' is-current' : ''}" data-etrend-pick="${i}" data-y="${r.q.year}" data-n="${r.q.n}"${r.t.hasData || isCur(r.q) ? '' : ' disabled'} aria-label="${esc(C.label(r.q))}：${L.person} ${r.t.students} 位、${r.t.sessions} ${L.unit}、出席率 ${pctOf(r.t.rate)}">
+                <span class="trend-val">${r.t.hasData ? r.t.students : ''}</span>
+                <span class="trend-bar is-edu" style="height:${h}%"></span>
+                <span class="trend-label">${esc(C.label(r.q, true)).replace('年', '年<br>')}${r.t.hasData ? `<em>${r.t.sessions} ${L.unit}</em>` : ''}</span>
+              </button>`;
+            }).join('')}
+          </div>
+          ${lineSvg(rows.map((r) => ({ x: shortP(r.q), v: r.t.hasData ? r.t.rate : null, cur: isCur(r.q) })), { pct: true, fmt: pctOf, avg: base ? pres / base : null, title: '📈 出席率的升降', note: `虛線＝這 ${N} ${p.unit === 'month' ? '個月' : U}的平均 ${base ? pctOf(pres / base) : '—'}；${cat === '教育' ? '學生從第一次來這門課起，每' + L.unit + '都算' : '出席÷（出席＋未到）'}` })}
+        </section>`;
+  }
+
+  /** 各課程比一比：橫條＝人數，旁邊出席率（顏色：8 成以上綠、6 成以上黃、以下紅）；點了看出缺勤表 */
+  function courseBarsHtml(courses, cur, L) {
+    if (courses.length < 2) return '';
+    const max = Math.max(1, ...courses.map((c) => c.students.length));
+    const tone = (r) => (r === null ? '' : r >= 0.8 ? ' is-good' : r >= 0.6 ? ' is-mid' : ' is-low');
+    return `<div class="cbars">${courses.map((c, i) => `
+            <button type="button" class="cbar${c === cur ? ' is-current' : ''}" data-course="${i}">
+              <span class="cbar-name">${esc(c.name)}</span>
+              <span class="cbar-track"><span class="cbar-lane"><span class="cbar-fill" style="width:${Math.max(2, Math.round((c.students.length / max) * 100))}%"></span></span><b class="cbar-n">${c.students.length} 位</b></span>
+              <span class="cbar-rate${tone(c.rate)}">出席率 ${pctOf(c.rate)}</span>
+            </button>`).join('')}</div>
+          <p class="hint">長條＝${L.person}人數（同一人只算 1 位）；出席率 8 成以上綠色、6～8 成黃色、6 成以下紅色。點一個${L.item}看下面的出缺勤表。</p>`;
+  }
+
+  /** 每堂（場）來了幾位：選到的那個課程；沒有出席紀錄的那堂不畫 */
+  function sessionLineHtml(c, L) {
+    if (c.sessions.length < 2) return '';
+    const md = (d) => Number(d.slice(5, 7)) + '/' + Number(d.slice(8, 10));
+    const pts = c.sessions.map((s) => ({ x: md(s.date), v: c.perSession[s.key] || null }));
+    const vals = pts.filter((pt) => pt.v !== null).map((pt) => pt.v);
+    if (vals.length < 2) return '';
+    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    return lineSvg(pts, { title: `👥 每${L.unit}來了幾位`, note: `虛線＝平均每${L.unit} ${Math.round(avg * 10) / 10} 位；高於虛線＝比平常多人。沒有出席紀錄的那${L.unit}不畫。`, fmt: (v) => (Math.round(v * 10) / 10) + '', avg });
+  }
 
   function ratioLineHtml(trend, p) {
     const pts = trend.map((t, i) => ({ i, t, v: t.total ? t.dao / t.total : null }));
