@@ -59,7 +59,7 @@
       }).sort((a, b) => (b.miss.length ? 1 : 0) - (a.miss.length ? 1 : 0) || (a.st ? order[a.st.stage] * 10 + a.st.grade : 99) - (b.st ? order[b.st.stage] * 10 + b.st.grade : 99) || Fmt.byStroke(a.m.name, b.m.name));
       list.innerHTML = pick.length ? `<p class="muted">${pick.length} 位${pick.some((r) => r.miss.length) ? `・還缺資料 ${pick.filter((r) => r.miss.length).length} 位` : '・都填好了，感恩您！'}${st.filter === 'kids' ? '・沒填生日的小朋友不會在這裡，請切到「全部」找' : ''}</p><ul class="people-list">${pick.map((r) => `
         <li><button type="button" class="person-card" data-ff-row="${r.m.row}">
-          <span class="person-card-name">${MemberPhotos.avatar(r.m)}${esc(r.m.name)}${r.st ? `<span class="tag tag-stage">${esc(r.st.label)}</span>` : ''}${r.m.age !== '' ? `<span class="tag">${r.m.age} 歲</span>` : ''}${r.miss.length ? `<span class="tag tag-missing">缺：${esc(r.miss.join('、'))}</span>` : '<span class="tag tag-done">✔ 填好了</span>'}${onlyYear(r.m) ? '<span class="tag">可補：生日月日</span>' : ''}</span>
+          <span class="person-card-name">${MemberPhotos.avatar(r.m)}${esc(r.m.name)}${r.st ? `<span class="tag tag-stage">${esc(r.st.label)}</span>` : ''}${r.m.age !== '' ? `<span class="tag">${r.m.age} 歲</span>` : ''}${r.m.outside ? '<span class="tag tag-outside">🔗 外組線</span>' : r.miss.length ? `<span class="tag tag-missing">缺：${esc(r.miss.join('、'))}</span>` : '<span class="tag tag-done">✔ 填好了</span>'}${onlyYear(r.m) ? '<span class="tag">可補：生日月日</span>' : ''}</span>
           <span class="person-card-meta">${esc([r.m.aliases.length ? '別名：' + r.m.aliases.join('、') : '', r.m.parents.length ? '父母：' + r.m.parents.join('、') : '', r.m.school ? '🏫 ' + r.m.school : ''].filter(Boolean).join('・') || '點這裡填資料')}</span>
         </button></li>`).join('')}</ul>`
         : `<p class="panel-empty">${st.filter === 'kids' && !q ? '還沒有小朋友（要填生日才分得出來）。請切到「全部」找。' : '沒有符合的成員。'}</p>`;
@@ -87,6 +87,7 @@
       <label class="form-row"><span>興趣、其他（選填）</span><input class="input" name="interest" maxlength="200" value="${esc(m.interest)}" placeholder="例：畫畫、打鼓、喜歡幫忙"></label>
       <label class="form-row"><span>別名（選填，小名、以前的名字，用「、」分開）</span><input class="input" name="aliases" maxlength="100" value="${esc(m.aliases.join('、'))}" placeholder="例：小明"></label>
       <label class="form-row"><span>備註（選填）</span><input class="input" name="note" maxlength="200" value="${esc(m.note)}"></label>
+      <label class="check"><input type="checkbox" name="outside"${m.outside ? ' checked' : ''}> 🔗 外組線（不是本區的人，例如出遊邀請一起來同樂；勾了統計就不算這位）</label>
       <div class="form-error" data-error hidden></div>
       <div class="modal-actions">
         <button type="submit" class="btn btn-block btn-primary">存檔</button>
@@ -119,7 +120,7 @@
       if (birth && !Family.parseBirth(birth)) { err.textContent = '生日看不懂，請填 2018/3/7、民國107/3/7，或只填出生年 2018'; err.hidden = false; return; }
       Busy.show('存檔中⋯');
       try {
-        st.data = await Api.familyFillSave({ token: st.token, row: m.row, original: m.name, parents: f.elements.parents.value, birth: birth === Family.birthText(m) ? undefined : birth, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, note: f.elements.note.value, identity: f.elements.identity ? f.elements.identity.value || undefined : undefined });
+        st.data = await Api.familyFillSave({ token: st.token, row: m.row, original: m.name, parents: f.elements.parents.value, birth: birth === Family.birthText(m) ? undefined : birth, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, note: f.elements.note.value, identity: f.elements.identity ? f.elements.identity.value || undefined : undefined, outside: f.elements.outside.checked });
         Busy.hide();
         mod.close();
         st.flash = `<div class="notice notice-success" role="status"><p>✅ ${esc(m.name)} 存好了，感恩您！</p></div>`;

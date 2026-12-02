@@ -58,6 +58,13 @@ test('佛堂填寫連結：產生、打開只看到那個佛堂、能補父母�
   env.post({ action: 'familyFillSave', token: t, row: kid.row, original: kid.name, name: '測試改名', temple: '測試乙佛堂' });
   const k3 = call('adminMembers').data.members.find((m) => m.row === kid.row);
   assert.deepEqual([k3.name, k3.identity, k3.temple], ['測試小孩', '道親', '測試甲佛堂']);
+  // 外組線（2026/12/2）：填寫連結可以勾、取消；勾了照樣列在填寫頁
+  const out = env.post({ action: 'familyFillSave', token: t, row: nob.row, original: nob.name, outside: true });
+  assert.equal(out.ok, true, JSON.stringify(out.error));
+  assert.equal(out.data.members.find((m) => m.name === '測試沒身分').outside, true);
+  assert.equal(call('adminMembers').data.members.find((m) => m.row === nob.row).outside, true);
+  const back = env.post({ action: 'familyFillSave', token: t, row: nob.row, original: nob.name, outside: false });
+  assert.equal(back.data.members.find((m) => m.name === '測試沒身分').outside, false);
 });
 
 test('佛堂填寫連結：關掉、過期、代碼錯都不能用；只有能改成員的帳號能產生', () => {

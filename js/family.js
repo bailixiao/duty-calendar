@@ -102,6 +102,7 @@
    */
   function missingOf(m, today) {
     const out = [];
+    if (m.outside) return out; // 外組線的不用補（2026/12/2）
     if (!m.birthYear) out.push({ key: 'age', label: '生日' });
     if (!m.identity) out.push({ key: 'identity', label: '身分' });
     if (isStudent(m.birthYear, today) && !String(m.school || '').trim()) out.push({ key: 'school', label: '學校' });

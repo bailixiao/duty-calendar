@@ -1,7 +1,7 @@
 /**
  * 佛堂填寫連結（2026/11/30）：後台按佛堂產生一個連結，傳給那個佛堂的人幫忙補成員資料（規格「佛堂填寫連結」）。
  *   - 打開 #/fill/<代碼> 不用登入，只看得到那個佛堂（啟用中、不是待確認）的成員。
- *   - 能填：父母、生日、學校、興趣其他、別名、備註、照片；身分沒填的可以選道親、壇辦、未求道（和後台「👨‍👩‍👧」視窗一樣，adminSetFamily_／MemberPhoto.gs 加 scope）。
+ *   - 能填：父母、生日、學校、興趣其他、別名、備註、照片、外組線（2026/12/2）；身分沒填的可以選道親、壇辦、未求道（和後台「👨‍👩‍👧」視窗一樣，adminSetFamily_／MemberPhoto.gs 加 scope）。
  *     不能改姓名、佛堂、已經填好的身分，也不能新增、刪除成員。不回傳電話。
  *   - 連結有期限（3／7／14／30 天），後台可以隨時關掉；寫入都記在操作紀錄「（佛堂填寫連結）」。
  *   - 連結存在指令碼屬性 FAMILY_FILL_LINKS：{ 代碼: { temple, until, at, by, saves, closed } }。
@@ -24,7 +24,7 @@ function saveFamilyFillLinks_(o) {
 
 /** 這位成員在不在這個佛堂的填寫名單上 */
 function familyFillMember_(m, temple) {
-  return !!m && !!m['姓名'] && m['啟用中'] !== '否' && m['待確認'] !== '是' && m['外組線'] !== '是' && cleanText_(m['佛堂']) === temple; // 外組線的不用本區補資料
+  return !!m && !!m['姓名'] && m['啟用中'] !== '否' && m['待確認'] !== '是' && cleanText_(m['佛堂']) === temple; // 外組線的也列（可以勾、取消外組線，2026/12/2）
 }
 
 function familyFillJson_(token, l) {
@@ -123,7 +123,7 @@ function familyFillGet_(body) {
     var by = Number(m['出生年']) || 0;
     return { row: m._row, name: m['姓名'], identity: m['身分'] || '', aliases: splitAliases_(m['別名']), parents: splitAliases_(m['父母']),
       birthYear: by || '', birthday: m['生日'] || '', age: by ? thisYear - by : '', school: m['學校'] || '', interest: m['興趣'] || '', note: m['備註'] || '',
-      photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }) };
+      photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }), outside: m['外組線'] === '是' };
   });
   return { temple: c.link.temple, until: c.link.until, today: todayString_(), members: members, maxPhotos: MEMBER_PHOTO_MAX };
 }
@@ -139,7 +139,7 @@ function familyFillCount_(token) {
 function familyFillSave_(body) {
   var c = familyFillCheck_(body);
   var input = { row: body.row, original: body.original };
-  ['parents', 'birth', 'school', 'interest', 'note', 'aliases', 'identity'].forEach(function (k) { if (body[k] !== undefined) input[k] = body[k]; });
+  ['parents', 'birth', 'school', 'interest', 'note', 'aliases', 'identity', 'outside'].forEach(function (k) { if (body[k] !== undefined) input[k] = body[k]; });
   adminSetFamily_(input, c.scope);
   familyFillCount_(c.token);
   return familyFillGet_(body);
