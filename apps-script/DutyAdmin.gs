@@ -57,6 +57,7 @@ function adminDutyForEdit_(body) {
   var positions = readTableCached_(SHEETS.POSITIONS).filter(function (p) { return p['勤務ID'] === duty['勤務ID']; });
   var counts = {};
   var signupCount = {};
+  var positionsByDuty = groupBy_(readTableCached_(SHEETS.POSITIONS), '勤務ID'); // 同名的那幾筆有幾個了愿項目（從同名的另一筆帶入用）
   activeSignups_().forEach(function (s) {
     signupCount[s['勤務ID']] = (signupCount[s['勤務ID']] || 0) + 1;
     if (s['勤務ID'] === duty['勤務ID']) counts[s['了愿項目ID']] = (counts[s['了愿項目ID']] || 0) + 1;
@@ -67,7 +68,7 @@ function adminDutyForEdit_(body) {
     siblings: duties
       .filter(function (d) { return d['勤務ID'] !== duty['勤務ID'] && seriesKey_(d['名稱']) === seriesKey_(duty['名稱']); })
       .map(function (d) { return { id: d['勤務ID'], name: d['名稱'], start: d['開始日'], end: d['結束日'] || d['開始日'], location: d['地點'], group: d['負責組'], category: dutyCategory_(d), signups: signupCount[d['勤務ID']] || 0, teachers: d['師資'] || '',
-        lecturers: d['講師'] || '', leaders: d['帶班'] || '', assistants: d['助理帶班'] || '', description: d['說明'] || '' }; })
+        lecturers: d['講師'] || '', leaders: d['帶班'] || '', assistants: d['助理帶班'] || '', description: d['說明'] || '', mode: d['模式'] || '報名型', positions: (positionsByDuty[d['勤務ID']] || []).length }; })
       .sort(function (a, b) { return a.start < b.start ? -1 : 1; }),
     groups: groupList_()
   };

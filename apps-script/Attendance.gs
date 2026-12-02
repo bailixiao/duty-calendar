@@ -241,7 +241,7 @@ function adminSplitSignup_(body) {
  * 報名換到同一天的另一個項目（2026/12/2）：例如拜香輪值的人報到合併卡片上面的初一十五班，統計就算成上課。
  * body = { ids: [報名ID], to: 勤務ID, toSignup: true（那筆是公告型時，同意改成報名型） }
  *   - 這幾筆要是同一個勤務、同一天、有效的；那一筆的日期要包含這一天。
- *   - 了愿項目：同名的優先，沒有就第一個；那一筆沒有了愿項目就加一個「出勤」（教育、道務寫「參加」）。
+ *   - 了愿項目：同名的優先，沒有就放不限人數的（其他勤務、出勤這種優先），再沒有才第一個；那一筆沒有了愿項目就加一個「出勤」（教育、道務寫「參加」）。
  *   - 出席、陪同、身分、佛堂、註記都照舊。那一筆同一天已經有這個人的：這筆取消，不重複。
  *   - 每筆記一則「換項目」操作紀錄，可以還原（換回原本的勤務、項目）。
  */
@@ -292,7 +292,10 @@ function adminMoveSignups_(body) {
       }
       have[k] = true;
       var name = posName(r['了愿項目ID']);
-      var pos = positions.filter(function (p) { return cleanText_(p['了愿項目名稱']) === name; })[0] || positions[0];
+      // 同名的優先；沒有就放不限人數的（「其他勤務」「出勤」這種優先），免得塞進上禮這種只要 1 位的
+      var open = positions.filter(function (p) { return p['最多'] === '' || p['最多'] === null || p['最多'] === undefined; });
+      var pos = positions.filter(function (p) { return cleanText_(p['了愿項目名稱']) === name; })[0] ||
+        open.filter(function (p) { return /其他|出勤|參加/.test(p['了愿項目名稱']); })[0] || open[0] || positions[0];
       var back = { id: r['報名ID'], date: date, positionId: r['了愿項目ID'], dutyId: fromId };
       updateRow_(SHEETS.SIGNUPS, r, { '勤務ID': to['勤務ID'], '了愿項目ID': pos['了愿項目ID'], '更新時間': now });
       logs.push({ '時間': now, '動作': '換項目', '報名ID': r['報名ID'], '內容摘要': r['姓名'] + '｜' + date + '｜' + from['名稱'] + ' → ' + to['名稱'] + changedDuty + adminTag_(), '還原用的前一版資料': JSON.stringify({ moves: [back] }) });

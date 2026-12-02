@@ -217,6 +217,13 @@ const SHOTS = [
       document.querySelector('[data-move-signups]').click(); for (let i = 0; i < 30 && document.querySelector('.modal-box [data-to]').disabled; i++) await __wait(300); await __wait(300);
       const sel = document.querySelector('.modal-box [data-to]'); sel.value = [...sel.options].find((o) => /拜香/.test(o.text)).value; sel.dispatchEvent(new Event('change')); await __wait(200); const n = document.querySelector('.modal-box [data-notice-row]'); if (n.hidden) throw new Error('INFO ' + document.querySelector('.modal-box [data-to]').innerText); n.querySelector('input').checked = true;`,
     clip: `return __box('.modal-box', 4);` },
+  { name: 'adm-copy-from-sibling', admin: true, hash: null, js: `const all = (await __g({ action: 'getEvents', from: '2026-10-01', to: '2026-11-30' })).data.duties;
+      if (!all.find((x) => x.name === '十月十五拜香輪值' && x.mode === '報名型')) await Api.admin('adminCreateDuties', { allowDuplicate: true, duties: [{ name: '十月十五拜香輪值', category: '勤務', start: '2026-11-23', end: '2026-11-23', startTime: '19:30', location: '區中心', positions: [{ name: '上禮', min: 1, max: 1 }, { name: '下禮', min: 1, max: 1 }, { name: '站班', min: 2, max: 2 }, { name: '其他勤務', min: 0 }] }] });
+      const d = all.find((x) => x.name === '九月初一拜香輪值');
+      location.hash = '#/admin/duties/edit/' + encodeURIComponent(d.id); for (let i = 0; i < 30 && !document.querySelector('[data-copy-from]'); i++) await __wait(300);
+      document.querySelector('[data-copy-from]').click(); await __wait(500);
+      const sel = document.querySelector('.modal-box [data-from]'); const o = [...sel.options].find((x) => /4 個了愿項目/.test(x.text)); if (!o) throw new Error('INFO ' + sel.innerText); sel.value = o.value;`,
+    clip: `return __box('.modal-box', 4);` },
   { name: 'adm-tidy', admin: true, hash: '#/admin/more', js: `if (!window.__tidySeed) { window.__tidySeed = 1; for (const day of ['2026-09-05', '2026-09-19']) await Api.admin('adminCreateDuties', { duties: [{ name: '區中心打掃', category: '勤務', start: day, end: day, location: '區中心', positions: [{ name: '打掃' }] }] }); }
       location.hash = '#/admin/tidy'; await __wait(2500); const q = document.querySelector('[data-q]'); q.value = '區中心'; q.dispatchEvent(new Event('input')); await __wait(300);
       for (const n of ['區中心打掃', '初一十五打掃（區中心）']) { const x = [...document.querySelectorAll('[data-name]')].find((e) => e.dataset.name === n); x.checked = true; x.dispatchEvent(new Event('change')); await __wait(300); }

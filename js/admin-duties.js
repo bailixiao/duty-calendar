@@ -864,6 +864,52 @@
       render();
     }
     let fillUndo = null;
+    // ---- 編輯時從同名的另一筆帶入（2026/12/2）：例：公告型的拜香輪值帶入報名型那筆的了愿項目（上禮、下禮⋯），過去的也可以 ----
+    function copyFromSibling() {
+      const sibs = (ctx.source.siblings || []).slice().sort((a, b) => Math.abs(Date.parse(a.start) - Date.parse(s.start || original.start)) - Math.abs(Date.parse(b.start) - Date.parse(s.start || original.start)));
+      // 報名型、有了愿項目的排前面（最接近這筆日期的）
+      sibs.sort((a, b) => (b.positions ? 1 : 0) - (a.positions ? 1 : 0));
+      const FIELDS = [['positions', '模式＋了愿項目和名額', true], ['time', '時段', false], ['location', '地點', false], ['attire', '服裝', false], ['description', '說明', false]];
+      const m = Modal.open(`
+        <h2 class="modal-title">📋 從同名的另一筆帶入</h2>
+        <p class="modal-note">把另一筆的資料抄過來，名稱、日期、負責組不會變。帶入後看一下，再按「存檔」。</p>
+        <label class="form-row"><span>從哪一筆</span><select class="input" data-from>${sibs.map((x) => `<option value="${esc(x.id)}">${esc(Fmt.shortDate(x.start))} ${esc(x.name)}${x.mode === '公告型' ? '（公告型）' : `・${x.positions} 個了愿項目`}</option>`).join('')}</select></label>
+        <div class="checks checks-col">${FIELDS.map(([k, l, on]) => `<label class="check"><input type="checkbox" data-copy="${k}"${on ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>
+        <p class="form-error" data-err hidden></p>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-primary btn-block" data-go>帶入</button>
+          <button type="button" class="btn btn-block" data-close>取消</button>
+        </div>`);
+      const err = m.el.querySelector('[data-err]');
+      m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
+      const go = m.el.querySelector('[data-go]');
+      go.addEventListener('click', async () => {
+        const picked = [...m.el.querySelectorAll('[data-copy]:checked')].map((x) => x.dataset.copy);
+        if (!picked.length) { err.textContent = '請勾要帶入的資料'; err.hidden = false; return; }
+        go.disabled = true;
+        go.textContent = '讀取中⋯';
+        let src;
+        try { src = (await Api.admin('adminDutyForEdit', { id: m.el.querySelector('[data-from]').value }, true)).duty; } catch (e) {
+          err.textContent = e.message || '讀不到那一筆'; err.hidden = false; go.disabled = false; go.textContent = '帶入'; return;
+        }
+        sync();
+        fillUndo = JSON.parse(JSON.stringify(s));
+        if (picked.indexOf('positions') !== -1) {
+          s.mode = src.mode || '報名型';
+          // 名稱一樣的保留原本的項目（有人報名的才不會被刪）
+          const old = s.positions || [];
+          s.positions = (src.positions || []).map((p) => { const o = old.find((x) => x.id && x.name === p.name); return Object.assign(o ? { id: o.id } : {}, { name: p.name, slot: p.slot, min: p.min, max: p.max }); });
+          if (!s.positions.length) s.positions = emptyDuty().positions;
+        }
+        if (picked.indexOf('time') !== -1) { s.startTime = src.startTime; s.endTime = src.endTime; }
+        ['location', 'attire', 'description'].forEach((k) => { if (picked.indexOf(k) !== -1) s[k] = src[k]; });
+        m.close();
+        st.fillNote = `<div class="notice notice-success fill-note"><p>✅ 已從「${esc(src.name)}」（${esc(Fmt.rocDate(src.start))}）帶入：${esc(FIELDS.filter(([k]) => picked.indexOf(k) !== -1).map(([, l]) => l).join('、'))}。看一下沒問題再按「存檔」。</p>
+          <button type="button" class="link-btn" data-fill-undo>不要帶入（改回來）</button></div>`;
+        render();
+      });
+    }
+
 
     function render() {
       const lunar = st.dateType === 'lunar';
@@ -874,7 +920,7 @@
       body.innerHTML = `
         <a class="back-link" href="#/admin/duties">‹ ${T()}管理</a>
         <h2 class="detail-title">${editing ? '編輯' + F() : ctx.source ? '另存成新' + F() : '新增' + F()}</h2>
-        ${editing && ctx.source.siblings && ctx.source.siblings.length ? `<div class="notice notice-info"><p>📚 還有 <strong>${ctx.source.siblings.length} 筆同名的「${esc(original.name)}」</strong>。改好按「存檔」，可以勾選要一起改的（可選日期範圍，日期不會變）。</p></div>` : ''}
+        ${editing && ctx.source.siblings && ctx.source.siblings.length ? `<div class="notice notice-info"><p>📚 還有 <strong>${ctx.source.siblings.length} 筆同名的「${esc(original.name)}」</strong>。改好按「存檔」，可以勾選要一起改的（可選日期範圍，日期不會變）。</p><button type="button" class="btn btn-small" data-copy-from>📋 從同名的另一筆帶入（了愿項目、時段⋯）</button></div>` : ''}
         ${editing && signupTotal ? `<div class="notice notice-success"><p>這個${F()}已有 ${signupTotal} 筆報名。有人報名的項目不能刪除、有人報名的日期不能移出期間。</p></div>` : ''}
         <form class="admin-form" novalidate>
           <fieldset class="form-block">
@@ -1294,6 +1340,8 @@
       if (!editing && !ctx.source && f.elements.name) {
         f.elements.name.addEventListener('change', () => { sync(); autoFill(false); });
       }
+      const cf = body.querySelector('[data-copy-from]');
+      if (cf) cf.addEventListener('click', copyFromSibling);
       const fillGo = body.querySelector('[data-fill-go]');
       if (fillGo) fillGo.addEventListener('click', () => autoFill(true));
       const fillNo = body.querySelector('[data-fill-no]');

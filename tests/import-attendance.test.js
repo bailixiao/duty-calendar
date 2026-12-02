@@ -90,3 +90,22 @@ test('報名換到同一天的另一個項目：公告型要同意改報名型�
   assert.equal(r2.data.dup.length, 1);
   assert.equal(env.post({ action: 'adminDuty', token, id: bai.id }).data.signups.length, 3 - 1);
 });
+
+test('換過去沒有同名項目時放到不限人數的「其他勤務」；編輯時同名的另一筆帶出模式、了愿項目數（2026/12/2）', () => {
+  const env = createEnv(Date.UTC(2026, 9, 12, 2, 0, 0));
+  const token = env.post({ action: 'adminLogin', password: 'test-pass' }).data.token;
+  const made = env.post({ action: 'adminCreateDuties', token, duties: [
+    { name: '拜香輪值（測試）', category: '勤務', start: '2026-10-08', end: '2026-10-08', positions: [{ name: '上禮', min: 1, max: 1 }, { name: '其他勤務', min: 0 }] },
+    { name: '拜香輪值（測試）', category: '勤務', mode: '公告型', start: '2026-10-22', end: '2026-10-22', positions: [] }] });
+  assert.equal(made.ok, true, JSON.stringify(made.error));
+  const [a, b] = made.data.ids;
+  const imp = env.post({ action: 'adminImportAttendance', token, sessions: [{ create: { name: '班（測試）', category: '道務', nature: '課程' }, date: '2026-10-08', entries: [{ name: '測試甲', identity: '道親' }, { name: '測試乙', identity: '道親' }] }] });
+  const ids = env.post({ action: 'adminDuty', token, id: imp.data.results[0].dutyId }).data.signups.map((s) => s.id);
+  assert.equal(env.post({ action: 'adminMoveSignups', token, ids, to: a }).ok, true);
+  const d = env.post({ action: 'adminDuty', token, id: a }).data;
+  const other = d.positions.find((p) => p.name === '其他勤務').id;
+  assert.ok(d.signups.every((s) => s.positionId === other), '放到其他勤務，不是只要 1 位的上禮');
+  const sib = env.post({ action: 'adminDutyForEdit', token, id: b }).data.siblings.find((x) => x.id === a);
+  assert.equal(sib.mode, '報名型');
+  assert.equal(sib.positions, 2);
+});
