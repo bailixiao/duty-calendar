@@ -334,6 +334,35 @@ test('合併佛堂：成員和報名紀錄的佛堂一起改', () => {
   assert.equal(env.fn('readTable_')(SG).find((x) => x['報名ID'] === s.data.created[0].id)['佛堂'], '測試佛堂B');
 });
 
+test('合併佛堂（2026/12/3）：道務目標一起併（數字相加／改名），清單只剩一個；同名擋下；可以還原', () => {
+  const { env, call } = setup();
+  const vals = (n) => ({ 渡人: { target: String(n), current: '1' } });
+  assert.equal(call('adminSaveGoals', { year: 2025, rows: [{ name: '測試佛堂A', values: vals(2), vow: '' }] }).ok, true);
+  assert.equal(call('adminSaveGoals', { year: 2026, rows: [{ name: '測試佛堂A', values: vals(3), vow: '甲' }, { name: '測試佛堂B', values: vals(4), vow: '乙' }, { name: '測試佛堂C', values: {}, vow: '' }] }).ok, true);
+  call('adminSaveMember', { member: { name: '測試甲', temple: '測試佛堂A' } });
+  call('adminSaveMember', { member: { name: '測試乙', temple: '測試佛堂B' } });
+  call('adminSaveMember', { member: { name: '測試乙', temple: '測試佛堂C' } });
+  // C 和 B 都有測試乙：擋下
+  const c = call('adminMergeTemple', { from: '測試佛堂C', to: '測試佛堂B' });
+  assert.equal(c.error.code, 'CONFLICT');
+  assert.deepEqual(c.error.details.map((d) => d.message), ['測試乙']);
+  const r = call('adminMergeTemple', { from: '測試佛堂A', to: '測試佛堂B' });
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.deepEqual([r.data.members, r.data.goals, r.data.undo], [1, 2, true]);
+  const g26 = call('adminGoals', { year: 2026 }).data.rows;
+  assert.deepEqual(g26.map((x) => x.name), ['測試佛堂B', '測試佛堂C']);
+  assert.deepEqual([g26[0].values['渡人'].target, g26[0].values['渡人'].current, g26[0].vow], ['7', '2', '乙、甲']);
+  assert.deepEqual(call('adminGoals', { year: 2025 }).data.rows.map((x) => x.name), ['測試佛堂B'], '那一年沒有 B：直接改名');
+  assert.equal(env.fn('templeList_')().indexOf('測試佛堂A'), -1, '清單只剩合併後的那個');
+  // 還原
+  const log = call('adminLogs').data.logs.find((l) => /合併佛堂/.test(l.summary));
+  assert.equal(call('adminRestore', { row: log.row, signupId: log.signupId }).ok, true);
+  assert.equal(call('adminMembers').data.members.find((m) => m.name === '測試甲').temple, '測試佛堂A');
+  const back = call('adminGoals', { year: 2026 }).data.rows;
+  assert.deepEqual(back.map((x) => [x.name, x.values['渡人'].target]).sort(), [['測試佛堂A', '3'], ['測試佛堂B', '4'], ['測試佛堂C', '']]);
+  assert.deepEqual(call('adminGoals', { year: 2025 }).data.rows.map((x) => x.name), ['測試佛堂A']);
+});
+
 test('新朋友報名（2026/11/23）：名單上沒有的名字要選佛堂（可以選沒有）、填生日（可以只填年），存進待確認的成員；名單上有的不用', () => {
   const { createEnv } = require('./env');
   const env = createEnv(Date.UTC(2026, 9, 1, 2, 0, 0));

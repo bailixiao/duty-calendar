@@ -292,13 +292,13 @@
     draw();
   }
 
-  /** 合併佛堂：同一個佛堂有兩種寫法，把其中一個全部改成另一個（成員、報名紀錄一起改） */
+  /** 合併佛堂：同一個佛堂有兩種寫法（或兩個佛堂併成一個），把其中一個全部改成另一個（成員、報名紀錄、道務目標一起改，2026/12/3） */
   function mergeTemple(list, guard, reload) {
     const count = (t) => list.filter((m) => m.temple === t).length;
     const opts = (sel) => templeOptions.map((t) => `<option value="${esc(t)}"${t === sel ? ' selected' : ''}>${esc(t)}（${count(t)} 位）</option>`).join('');
     const md = Modal.open(`
       <h2 class="modal-title">🏠 合併佛堂</h2>
-      <p class="modal-note">同一個佛堂有兩種寫法時用。上面那個佛堂的成員和報名紀錄，會全部改成下面那個。</p>
+      <p class="modal-note">同一個佛堂有兩種寫法、或兩個佛堂要併成一個時用。上面那個佛堂的成員、報名紀錄和道務目標，會全部併到下面那個；合併完佛堂清單只留下面那個。</p>
       <label class="form-row"><span>要改掉的寫法</span><select class="input" data-from><option value="">（請選）</option>${opts('')}</select></label>
       <label class="form-row"><span>改成（留下這個）</span><select class="input" data-to><option value="">（請選）</option>${opts('')}</select></label>
       <div class="form-error" data-error hidden></div>
@@ -314,12 +314,12 @@
       const err = el.querySelector('[data-error]');
       if (!from || !to || from === to) { err.textContent = !from || !to ? '請選兩個佛堂' : '兩個佛堂一樣，不用合併'; err.hidden = false; return; }
       md.close();
-      if (!(await Confirm.open({ title: '確定合併佛堂嗎？', rows: [['改掉', from], ['改成', to]], note: `「${from}」的 ${count(from)} 位成員和他們的報名紀錄，都會改成「${to}」。`, confirmText: '確定合併' }))) return;
+      if (!(await Confirm.open({ title: '確定合併佛堂嗎？', rows: [['改掉', from], ['改成', to]], note: `「${from}」的 ${count(from)} 位成員和報名紀錄都會改成「${to}」；道務目標的數字加到「${to}」，「${from}」從佛堂清單拿掉。弄錯了可以在操作紀錄還原。`, confirmText: '確定合併' }))) return;
       Busy.show('合併中⋯');
       try {
         const res = await Api.admin('adminMergeTemple', { from, to });
         Busy.hide();
-        notice(AdminPage.notice('success', '佛堂已合併', `「${from}」改成「${to}」：成員 ${res.members} 位、報名紀錄 ${res.signups} 筆${res.goals ? `。道務目標還有「${from}」，請到道務目標頁刪掉或改名` : ''}`));
+        notice(AdminPage.notice('success', '佛堂已合併', `「${from}」併到「${to}」：成員 ${res.members} 位、報名紀錄 ${res.signups} 筆${res.goals ? `、道務目標 ${res.goalYears.map((y) => (y - 1911) + ' 年').join('、')}` : ''}。佛堂清單只留「${to}」。`));
         afterWrite(reload);
       } catch (e) {
         Busy.hide();

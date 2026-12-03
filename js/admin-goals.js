@@ -202,7 +202,7 @@
             <button type="button" class="btn" data-add>＋ 新增佛堂</button>
             <button type="button" class="btn" data-import>貼上匯入</button>
           </div>
-          <p class="hint">數字可以空白。「渡人合併」：幾個佛堂共用一個渡人目標時填同一個名稱（例：海外），要排在一起，數字填在第一個。</p>
+          <p class="hint">數字可以空白。「渡人合併」：幾個佛堂共用一個渡人目標時填同一個名稱（例：海外），要排在一起，數字填在第一個。<br>要把兩個佛堂併成一個（成員、報名紀錄一起改過去），請用「人員 → 成員」的「🏠 合併佛堂」；只在這裡刪掉的話，還有成員填這個佛堂時它還會留在佛堂選單裡。</p>
           <div class="form-error" data-err hidden></div>
           <div class="admin-actions">
             <button type="button" class="btn btn-primary" data-save>儲存</button>

@@ -910,7 +910,8 @@ function adminAssignSignupTemple_(body) {
 
 /**
  * 合併佛堂（2026/11/5）：同一個佛堂有兩種寫法（例：某某、某某公共），把 from 全部改成 to。
- * body = { from, to }。成員名單、報名紀錄的「佛堂」一起改；道務目標的列不動（要到道務目標頁改），只回報還有幾列。
+ * body = { from, to }。成員名單、報名紀錄的「佛堂」一起改；道務目標併到 to（2026/12/3，mergeTempleGoals_），合併完佛堂清單只剩 to。
+ * 兩邊有同名的成員會擋下（CONFLICT）；舊佛堂的填寫連結關掉；操作紀錄可以還原（LogUndo.gs templeMerge）。
  */
 function adminMergeTemple_(body) {
   var from = cleanText_(body.from);
@@ -920,22 +921,80 @@ function adminMergeTemple_(body) {
   if (templeList_().indexOf(to) === -1) throw new ApiError_('BAD_REQUEST', '佛堂清單沒有「' + to + '」');
   return withSignupLock_(function () {
     var now = nowString_();
-    var members = 0, signups = 0;
-    readTable_(SHEETS.MEMBERS).forEach(function (m) {
-      if (m['佛堂'] !== from) return;
+    var rows = readTable_(SHEETS.MEMBERS);
+    // 兩邊有同名的人：合併後會變成同名同佛堂，先請他們確認是不是同一人（2026/12/3）
+    var toNames = {};
+    rows.forEach(function (m) { if (m['姓名'] && cleanText_(m['佛堂']) === to) toNames[normalizeName_(m['姓名'])] = true; });
+    var clash = rows.filter(function (m) { return m['姓名'] && cleanText_(m['佛堂']) === from && toNames[normalizeName_(m['姓名'])]; });
+    if (clash.length) {
+      throw new ApiError_('CONFLICT', '兩個佛堂都有同名的成員，合併後會分不出來；是同一人的話請先用「和另一位是同一人」合併，不是的話請先改其中一位的名字（例：加上別名）',
+        clash.map(function (m) { return { message: m['姓名'] }; }));
+    }
+    var memberNames = [];
+    rows.forEach(function (m) {
+      if (cleanText_(m['佛堂']) !== from) return;
       updateRow_(SHEETS.MEMBERS, m, { '佛堂': to });
-      members++;
+      memberNames.push(normalizeName_(m['姓名']));
     });
+    var signupIds = [];
     readTable_(SHEETS.SIGNUPS).forEach(function (s) {
-      if (s['佛堂'] !== from) return;
+      if (cleanText_(s['佛堂']) !== from) return;
       updateRow_(SHEETS.SIGNUPS, s, { '佛堂': to, '更新時間': now });
-      signups++;
+      signupIds.push(s['報名ID']);
     });
-    var goals = readTable_(SHEETS.GOALS).filter(function (r) { return r['佛堂'] === from; }).length;
-    writeDutyLog_('成員', '合併佛堂｜「' + from + '」改成「' + to + '」（成員 ' + members + ' 位、報名紀錄 ' + signups + ' 筆）');
+    var goals = mergeTempleGoals_(from, to);
+    // 舊佛堂的填寫連結關掉
+    var links = familyFillLinks_(), closed = 0;
+    Object.keys(links).forEach(function (k) { if (links[k].temple === from && !links[k].closed) { links[k].closed = true; closed++; } });
+    if (closed) saveFamilyFillLinks_(links);
+    var snap = undoSnap_({ undo: 'templeMerge', from: from, to: to, members: memberNames, signupIds: signupIds, goals: goals.before });
+    writeDutyLog_('成員', '合併佛堂｜「' + from + '」併到「' + to + '」（成員 ' + memberNames.length + ' 位、報名紀錄 ' + signupIds.length + ' 筆' +
+      (goals.years.length ? '、道務目標 ' + goals.years.map(function (y) { return (y - 1911) + ' 年'; }).join('、') : '') + '）', snap);
     SpreadsheetApp.flush();
     invalidateTable_(SHEETS.MEMBERS);
     invalidateTable_(SHEETS.SIGNUPS);
-    return { members: members, signups: signups, goals: goals };
+    invalidateTable_(SHEETS.GOALS);
+    return { members: memberNames.length, signups: signupIds.length, goals: goals.years.length, goalYears: goals.years, undo: !!snap };
   });
+}
+
+/**
+ * 合併佛堂時的道務目標（2026/12/3）：每一年有 from 的那一列——
+ *   那一年也有 to：數字加到 to 那列、立愿接在後面，from 那列刪掉；
+ *   那一年沒有 to：from 那列直接改名成 to（位置不變）。
+ * 回傳 { years: [有改的年度], before: [改之前 from、to 的列（還原用）] }
+ */
+function mergeTempleGoals_(from, to) {
+  var all = readTable_(SHEETS.GOALS);
+  var fromRows = all.filter(function (r) { return cleanText_(r['佛堂']) === from; });
+  var before = [], years = [], del = [];
+  fromRows.forEach(function (f) {
+    var year = String(f['年度']);
+    var t = all.filter(function (r) { return String(r['年度']) === year && cleanText_(r['佛堂']) === to; })[0];
+    before.push(goalPlainRow_(f));
+    years.push(Number(year));
+    if (!t) { updateRow_(SHEETS.GOALS, f, { '佛堂': to }); return; }
+    before.push(goalPlainRow_(t));
+    var ch = {};
+    GOAL_ITEMS.forEach(function (k) {
+      ['目標', '目前'].forEach(function (w) {
+        var a = cleanText_(t[k + w]), b = cleanText_(f[k + w]);
+        if (b === '') return;
+        ch[k + w] = String((Number(a) || 0) + (Number(b) || 0));
+      });
+    });
+    var fv = cleanText_(f['立愿']), tv = cleanText_(t['立愿']);
+    if (fv && fv !== tv) ch['立愿'] = (tv ? tv + '、' : '') + fv;
+    if (!cleanText_(t['渡人合併']) && cleanText_(f['渡人合併'])) ch['渡人合併'] = f['渡人合併'];
+    if (Object.keys(ch).length) updateRow_(SHEETS.GOALS, t, ch);
+    del.push(f._row);
+  });
+  if (del.length) deleteRows_(SHEETS.GOALS, del);
+  return { years: years.sort(), before: before };
+}
+
+function goalPlainRow_(r) {
+  var o = {};
+  SHEETS.GOALS.headers.forEach(function (h) { o[h] = r[h] === undefined ? '' : r[h]; });
+  return o;
 }

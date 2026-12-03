@@ -54,7 +54,8 @@ function logUndoInfo_(l) {
     memberDelete: ['還原', '會把刪掉的成員放回成員名單。'],
     groupNew: ['刪掉', '會把這一組刪掉；還有勤務由這一組負責的話不能刪。'],
     groupEdit: ['還原', '這一組的資料會改回修改前的樣子（改過組名的話，勤務和成員的組別一起改回來）。'],
-    groupDelete: ['還原', '會把刪掉的組放回來，當時一起清空組別的成員也會放回這一組。']
+    groupDelete: ['還原', '會把刪掉的組放回來，當時一起清空組別的成員也會放回這一組。'],
+    templeMerge: ['還原', '這次合併的成員、報名紀錄改回原本的佛堂，道務目標也改回合併前的樣子。']
   };
   if (!INFO[kind]) return null;
   return { kind: kind, label: INFO[kind][0], note: INFO[kind][1], data: p };
@@ -170,6 +171,28 @@ function logUndoRun_(info, now) {
       }
       updateRow_(SHEETS.MEMBERS, row, p.before);
       if (oldName !== p.name) renameParentRefs_(rows, p.name, oldName);
+    },
+    templeMerge: function () {
+      var names = {};
+      (p.members || []).forEach(function (n) { names[n] = true; });
+      var back = 0;
+      readTable_(SHEETS.MEMBERS).forEach(function (m) {
+        if (cleanText_(m['佛堂']) === p.to && names[normalizeName_(m['姓名'])]) { updateRow_(SHEETS.MEMBERS, m, { '佛堂': p.from }); back++; }
+      });
+      if (back < (p.members || []).length) warnings.push('有 ' + ((p.members || []).length - back) + ' 位成員後來改過名字或佛堂，沒有改回去');
+      var ids = {};
+      (p.signupIds || []).forEach(function (id) { ids[id] = true; });
+      readTable_(SHEETS.SIGNUPS).forEach(function (s) {
+        if (ids[s['報名ID']] && cleanText_(s['佛堂']) === p.to) updateRow_(SHEETS.SIGNUPS, s, { '佛堂': p.from, '更新時間': now });
+      });
+      var snaps = p.goals || [];
+      if (snaps.length) {
+        var years = {};
+        snaps.forEach(function (r) { years[String(r['年度'])] = true; });
+        var cur = readTable_(SHEETS.GOALS).filter(function (r) { return years[String(r['年度'])] && [p.from, p.to].indexOf(cleanText_(r['佛堂'])) !== -1; });
+        if (cur.length) deleteRows_(SHEETS.GOALS, cur.map(function (r) { return r._row; }));
+        appendRows_(SHEETS.GOALS, snaps);
+      }
     },
     memberDelete: function () {
       var r = p.row;
