@@ -328,6 +328,17 @@
     });
   }
 
+  /** 外組線、其他區（2026/12/3）：外組線欄存「是」或區名 */
+  const outsideText = (m) => (m.outsideRegion ? '🗺 ' + m.outsideRegion : '🔗 外組線');
+  function outsideOptions(v) {
+    const cur = v.outsideRegion || (v.outside ? '是' : '');
+    const own = (window.Region && Region.name) || (window.SITE && window.SITE.org) || '';
+    const regions = ['教全區'].concat(Object.keys((window.Region && Region.REGIONS) || {}).filter((c) => c !== 'hq').map((c) => Region.REGIONS[c]))
+      .filter((r) => r !== own || r === cur);
+    return [['', '本區的人'], ['是', '🔗 外組線（別的組線，例如出遊邀請一起來同樂）']].concat(regions.map((r) => [r, '🗺 其他區：' + r]))
+      .map(([val, label]) => `<option value="${esc(val)}"${val === cur ? ' selected' : ''}>${esc(label)}</option>`).join('');
+  }
+
   /** 可以編輯成員、分組的帳號：總管理者、道務、教育 */
   function canEditPeople() {
     return ['總管理者', '道務', '教育'].indexOf(Api.adminWho().role) !== -1;
@@ -374,7 +385,7 @@
           ${pendingList.length ? `<option value="pending"${memberState.filter === 'pending' ? ' selected' : ''}>🆕 待確認（${pendingList.length}）</option>` : ''}
           <option value="active"${memberState.filter === 'active' ? ' selected' : ''}>啟用中（${counts.active}）</option>
           <option value="inactive"${memberState.filter === 'inactive' ? ' selected' : ''}>已停用（${counts.inactive}）</option>
-          ${counts.outside ? `<option value="outside"${memberState.filter === 'outside' ? ' selected' : ''}>🔗 外組線（${counts.outside}）</option>` : ''}
+          ${counts.outside ? `<option value="outside"${memberState.filter === 'outside' ? ' selected' : ''}>🔗 外組線、其他區（${counts.outside}）</option>` : ''}
           <option value="all"${memberState.filter === 'all' ? ' selected' : ''}>全部（${data.members.length}）</option>
         </select>
         <select class="input" data-missing aria-label="還沒填的資料">
@@ -399,7 +410,7 @@
     };
     const card = (m) => `
           <li><button type="button" class="person-card${m.active ? '' : ' is-inactive'}" data-row="${m.row}">
-            <span class="person-card-name">${window.MemberPhotos ? MemberPhotos.avatar(m) : ''}${cardName(m)}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}${m.outside ? '<span class="tag tag-outside">🔗 外組線</span>' : ''}
+            <span class="person-card-name">${window.MemberPhotos ? MemberPhotos.avatar(m) : ''}${cardName(m)}${m.temple ? `<span class="tag tag-temple">${esc(m.temple)}</span>` : ''}${m.overseas ? `<span class="tag tag-temple">🌏 ${esc(m.overseas)}</span>` : ''}${m.outside ? `<span class="tag tag-outside">${esc(outsideText(m))}</span>` : ''}
               ${m.identity ? `<span class="tag">${esc(m.identity)}</span>` : '<span class="tag tag-warn">未填身分</span>'}
               ${m.active ? '' : '<span class="tag">已停用</span>'}${m.pending ? '<span class="tag tag-warn">待確認</span>' : ''}${m.identity === '道親' && m.vegetarian ? '<span class="tag">🥬 清口</span>' : ''}${m.age !== '' && m.age !== undefined ? `<span class="tag">${m.age} 歲</span>` : ''}${m.birthday ? `<span class="tag">🎂 ${Number(m.birthday.slice(0, 2))}/${Number(m.birthday.slice(3))}</span>` : ''}${famTags(m)}${memberState.missing ? missingTags(m).filter(([k]) => k !== 'identity').map(([, label]) => `<span class="tag tag-warn">${label.replace('沒填', '未填')}</span>`).join('') : ''}</span>
             <span class="person-card-meta">${esc(GROUP_TYPES.filter((t) => m.groups[t]).map((t) => `${t.replace('組', '')}：${m.groups[t]}`).join('・') || '未分組')}${m.note ? '・' + esc(m.note) : ''}</span>
@@ -556,7 +567,7 @@
         <label class="form-row"><span>興趣、其他（選填）</span><input class="input" name="interest" maxlength="200" value="${esc(v.interest || '')}" placeholder="例：畫畫、打鼓、喜歡幫忙"></label>
       </fieldset>
       <label class="form-row"><span>備註</span><input class="input" name="note" value="${esc(v.note)}"></label>
-      <label class="check"><input type="checkbox" name="outside"${v.outside ? ' checked' : ''}> 🔗 外組線（不是本區的人，例如出遊邀請一起來同樂）：可以報名、名字照樣提示，但統計、關懷名單、成員人數、年齡統計都不算</label>
+      <label class="form-row"><span>🔗 不是本區的人（可以報名、名字照樣提示，但統計、關懷名單、成員人數、年齡統計都不算）</span><select class="input" name="outside">${outsideOptions(v)}</select></label>
       <label class="check"><input type="checkbox" name="active"${v.active ? ' checked' : ''}> 啟用中（取消勾選＝停用）</label>`,
     async (f) => {
       const g = {};
@@ -564,7 +575,7 @@
       await Api.admin('adminSaveMember', {
         row: m ? m.row : undefined, original: m ? m.name : undefined,
         member: { name: f.elements.name.value, identity: f.querySelector('input[name=identity]:checked').value, groups: g, note: f.elements.note.value, active: f.elements.active.checked,
-          birth: birthChanged(f, v), temple: f.elements.temple.value, parents: f.elements.parents.value, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, showAlias: f.elements.showAlias.checked, outside: f.elements.outside.checked, overseas: f.querySelector('input[name=overseas]:checked') ? f.querySelector('input[name=overseas]:checked').value : undefined, vegetarian: f.querySelector('input[name=identity]:checked').value === '道親' && f.elements.vegetarian.checked }
+          birth: birthChanged(f, v), temple: f.elements.temple.value, parents: f.elements.parents.value, school: f.elements.school.value, interest: f.elements.interest.value, aliases: f.elements.aliases.value, showAlias: f.elements.showAlias.checked, outside: f.elements.outside.value, overseas: f.querySelector('input[name=overseas]:checked') ? f.querySelector('input[name=overseas]:checked').value : undefined, vegetarian: f.querySelector('input[name=identity]:checked').value === '道親' && f.elements.vegetarian.checked }
       });
       notice(AdminPage.notice('success', m ? '已存檔' : '已新增成員', f.elements.name.value.trim()));
       afterWrite(reload);

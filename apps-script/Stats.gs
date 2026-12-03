@@ -25,7 +25,7 @@ function statsEvents_() {
     var n = normalizeName_(m['姓名']);
     memberCount[n] = (memberCount[n] || 0) + 1;
     if (m['身分']) memberIdentity[n] = m['身分'];
-    if (m['外組線'] === '是') (outside[n] = outside[n] || []).push(m['佛堂'] || '');
+    if (m['外組線']) (outside[n] = outside[n] || []).push(m['佛堂'] || '');
   });
   // 同名只有一位＝就是他；同名好幾位：報名的佛堂和外組線那位一樣才算
   var isOutside = function (s) {

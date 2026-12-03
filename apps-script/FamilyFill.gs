@@ -123,7 +123,7 @@ function familyFillGet_(body) {
     var by = Number(m['出生年']) || 0;
     return { row: m._row, name: m['姓名'], identity: m['身分'] || '', aliases: splitAliases_(m['別名']), parents: splitAliases_(m['父母']),
       birthYear: by || '', birthday: m['生日'] || '', age: by ? thisYear - by : '', school: m['學校'] || '', interest: m['興趣'] || '', note: m['備註'] || '',
-      photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }), outside: m['外組線'] === '是' };
+      photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }), outside: !!m['外組線'], outsideRegion: m['外組線'] && m['外組線'] !== '是' ? m['外組線'] : '' };
   });
   return { temple: c.link.temple, until: c.link.until, today: todayString_(), members: members, maxPhotos: MEMBER_PHOTO_MAX };
 }

@@ -68,7 +68,7 @@ function adminSaveMember_(body) {
     if (input.birth !== undefined) { var bi = birthInput_(input.birth); values['出生年'] = bi.year; values['生日'] = bi.md; }
     if (input.temple !== undefined) values['佛堂'] = temple;
     if (input.overseas !== undefined) values['國外'] = input.overseas || '';
-    if (input.outside !== undefined) values['外組線'] = input.outside ? '是' : ''; // 外組線（2026/12/2）
+    if (input.outside !== undefined) values['外組線'] = outsideValue_(input.outside, row && row['外組線']); // 外組線（2026/12/2）、其他區（2026/12/3）
     if (input.aliases !== undefined) {
       var aliases = (Array.isArray(input.aliases) ? input.aliases : splitAliases_(input.aliases)).map(normalizeName_).filter(function (a, i, arr) { return a && a !== name && arr.indexOf(a) === i; });
       var clash = aliasClash_(rows, row, aliases);
@@ -264,7 +264,7 @@ function adminSetFamily_(body, scope) { // scope＝{ temple, via }：佛堂填�
       ch['身分'] = body.identity;
     }
     // 外組線（2026/12/2）：佛堂填寫連結也可以勾、取消
-    if (body.outside !== undefined && (body.outside ? '是' : '') !== (row['外組線'] || '')) ch['外組線'] = body.outside ? '是' : '';
+    if (body.outside !== undefined && outsideValue_(body.outside, row['外組線']) !== (row['外組線'] || '')) ch['外組線'] = outsideValue_(body.outside, row['外組線']);
     if (body.aliases !== undefined) {
       var aliases = (Array.isArray(body.aliases) ? body.aliases : splitAliases_(body.aliases)).map(normalizeName_).filter(function (a, i, arr) { return a && a !== name && arr.indexOf(a) === i; });
       var clash = aliasClash_(rows, row, aliases);
@@ -279,7 +279,7 @@ function adminSetFamily_(body, scope) { // scope＝{ temple, via }：佛堂填�
     }
     if (!Object.keys(ch).length) return scope ? {} : { members: adminMembers_().members };
     updateRow_(SHEETS.MEMBERS, row, ch);
-    writeDutyLog_('成員', '家庭資料' + (scope ? '（' + scope.via + '）' : '') + '｜' + name + (ch['父母'] !== undefined ? ' 父母：' + (ch['父母'] || '（空白）') : '') + (ch['身分'] !== undefined ? ' 身分：' + ch['身分'] : '') + (ch['外組線'] !== undefined ? (ch['外組線'] ? ' 設成外組線' : ' 取消外組線') : '') + (ch['學校'] !== undefined ? ' 學校：' + (ch['學校'] || '（空白）') : '') + (ch['興趣'] !== undefined ? ' 更新興趣' : '') + (ch['備註'] !== undefined ? ' 更新備註' : '') + (ch['別名'] !== undefined ? ' 別名：' + (ch['別名'] || '（空白）') : '') + (ch['出生年'] !== undefined ? ' 生日：' + (ch['出生年'] ? ch['出生年'] + (ch['生日'] ? '/' + ch['生日'].replace('-', '/') : '') : '（清掉）') : ''));
+    writeDutyLog_('成員', '家庭資料' + (scope ? '（' + scope.via + '）' : '') + '｜' + name + (ch['父母'] !== undefined ? ' 父母：' + (ch['父母'] || '（空白）') : '') + (ch['身分'] !== undefined ? ' 身分：' + ch['身分'] : '') + (ch['外組線'] !== undefined ? (ch['外組線'] ? ' 設成' + outsideLabel_(ch['外組線']) : ' 取消外組線') : '') + (ch['學校'] !== undefined ? ' 學校：' + (ch['學校'] || '（空白）') : '') + (ch['興趣'] !== undefined ? ' 更新興趣' : '') + (ch['備註'] !== undefined ? ' 更新備註' : '') + (ch['別名'] !== undefined ? ' 別名：' + (ch['別名'] || '（空白）') : '') + (ch['出生年'] !== undefined ? ' 生日：' + (ch['出生年'] ? ch['出生年'] + (ch['生日'] ? '/' + ch['生日'].replace('-', '/') : '') : '（清掉）') : ''));
     SpreadsheetApp.flush();
     invalidateTable_(SHEETS.MEMBERS);
     return scope ? {} : { members: adminMembers_().members };
@@ -290,6 +290,20 @@ function adminSetFamily_(body, scope) { // scope＝{ temple, via }：佛堂填�
  * 填了佛堂自動帶入勤務了愿組（2026/11/22）：勤務了愿組是依佛堂分的（行事表冊「各佛堂全年勤務了愿排序表」）。
  * 看同一個佛堂的成員現在是哪一組：有設組的人裡 2/3 以上是同一組，就用那一組；沒有人設過或分不出來＝不帶入。
  */
+/**
+ * 外組線欄（2026/12/3 起可以寫哪一區）：'是'＝外組線（別的組線）；區名（例：教善區）＝其他區的人；空白＝本區。
+ * 兩種都一樣不算統計、關懷名單。v：true／false（舊的勾選，true 時原本有區名就留著）或 ''／'是'／區名。
+ */
+var OTHER_REGIONS = ['教全區', '教真區', '教善區', '教美區', '教志區', '教孝區', '教仁區', '教勇區', '教定區', '教慧區', '教發區', '教慈區', '教捨區', '教力區', '教理區'];
+function outsideValue_(v, current) {
+  if (v === true) return current || '是';
+  if (!v) return '';
+  var s = cleanText_(v);
+  if (s === '是' || OTHER_REGIONS.indexOf(s) !== -1) return s;
+  throw new ApiError_('VALIDATION', '外組線只能選外組線或其他區（' + OTHER_REGIONS.join('、') + '）');
+}
+function outsideLabel_(v) { return !v ? '' : v === '是' ? '外組線' : v + '的人'; }
+
 var TEMPLE_GROUP_TYPE = '勤務了愿組';
 function templeGroupMap_(rows) {
   var count = {};
@@ -390,7 +404,7 @@ function memberToJson_(m) {
     vegetarian: m['清口'] === '是', birthYear: by || '', age: by ? Number(todayString_().slice(0, 4)) - by : '', temple: m['佛堂'] || '', aliases: splitAliases_(m['別名']), overseas: m['國外'] || '', careNote: m['成全紀錄'] || '',
     parents: splitAliases_(m['父母']), school: m['學校'] || '', interest: m['興趣'] || '', birthday: m['生日'] || '',
     photos: memberPhotos_(m).map(function (p) { return { file: p.f, thumb: p.t || p.f }; }),
-    showAlias: m['顯示別名'] === '是', outside: m['外組線'] === '是' }; // 照片只在後台（2026/11/30）
+    showAlias: m['顯示別名'] === '是', outside: !!m['外組線'], outsideRegion: m['外組線'] && m['外組線'] !== '是' ? m['外組線'] : '' }; // 照片只在後台（2026/11/30）；outsideRegion：其他區的人是哪一區（2026/12/3）
 }
 
 /** 以列號找資料並核對原本的值（姓名或組名），不符代表資料已被移動或修改 */

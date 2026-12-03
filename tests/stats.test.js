@@ -215,3 +215,24 @@ test('外組線（2026/12/2）：成員勾外組線，出席照記但統計不�
   e = call('adminStats').data.events[0];
   assert.deepEqual(e.dao, ['測試外']);
 });
+
+test('其他區的人（2026/12/3）：外組線欄可以存區名，統計一樣不算；不認得的區擋下', () => {
+  const { env, call, ev } = setup();
+  const saved = call('adminSaveMember', { member: { name: '測試外', identity: '道親', groups: {}, note: '', active: true, outside: '教善區' } });
+  assert.equal(saved.ok, true, JSON.stringify(saved.error));
+  let m = call('adminMembers').data.members.find((x) => x.name === '測試外');
+  assert.deepEqual([m.outside, m.outsideRegion], [true, '教善區']);
+  const vol = ev.find((d) => d.name === '彌勒山志工輪值' && d.start === '2026-10-13');
+  assert.equal(env.post({ action: 'signup', dutyId: vol.id, positionId: vol.positions[0].id, dates: ['2026-10-13'], entries: [{ name: '測試外', identity: '道親' }] }).ok, true);
+  env.clock.now = Date.UTC(2026, 9, 20, 2);
+  assert.ok(call('adminStats').data.events.every((x) => (x.dao || []).indexOf('測試外') === -1));
+  const base = { row: m.row, original: '測試外', member: { name: '測試外', identity: '道親', groups: {}, note: '', active: true } };
+  assert.equal(call('adminSaveMember', Object.assign({}, base, { member: Object.assign({}, base.member, { outside: '火星區' }) })).error.code, 'VALIDATION');
+  // 舊的勾選（true）不會把區名蓋成「是」
+  call('adminSaveMember', Object.assign({}, base, { member: Object.assign({}, base.member, { outside: true }) }));
+  m = call('adminMembers').data.members.find((x) => x.name === '測試外');
+  assert.equal(m.outsideRegion, '教善區');
+  call('adminSaveMember', Object.assign({}, base, { member: Object.assign({}, base.member, { outside: '是' }) }));
+  m = call('adminMembers').data.members.find((x) => x.name === '測試外');
+  assert.deepEqual([m.outside, m.outsideRegion], [true, '']);
+});
