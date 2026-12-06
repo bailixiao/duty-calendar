@@ -22,7 +22,8 @@
   let autoUpdating = false;
   function autoUpdateSheet(body, data) {
     const last = data.sheetUpdatedAt ? new Date(data.sheetUpdatedAt.replace(' ', 'T') + '+08:00').getTime() : 0;
-    if (autoUpdating || Date.now() - last < SHEET_STALE_MS) return;
+    // 唯讀帳號不能寫試算表（2026/12/6）：不自動更新，免得每次都顯示「更新失敗」
+    if (autoUpdating || Api.adminWho().role === '唯讀' || Date.now() - last < SHEET_STALE_MS) return;
     autoUpdating = true;
     const note = () => body.querySelector('[data-sheet-note]');
     if (note()) note().textContent = '正在背景更新試算表「統計」分頁⋯（不用等，可以繼續看）';
