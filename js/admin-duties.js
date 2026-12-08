@@ -368,7 +368,7 @@
       ${flash}
       <div class="admin-actions">
         <button type="button" class="btn btn-primary" data-add-open>＋ 新增${T()}</button>
-        ${Api.adminWho().role === '唯讀' ? '' : '<a class="btn" href="#/admin/oldimport">📂 從檔案帶入出勤紀錄</a>'}
+        ${Api.adminWho().role === '唯讀' ? '' : '<a class="btn" href="#/admin/oldimport">📂 從檔案帶入紀錄</a>'}
       </div>
       <div class="list-filter">
         <select class="input" data-filter aria-label="月份">
