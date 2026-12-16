@@ -82,28 +82,31 @@ function dutyDetail_(duty, positions, signups) {
   json.contact = adminContact_();
   json.days = daysStatus_(duty, positions, signups, datesInRange_(duty['開始日'], duty['結束日']));
   var nicks = memberNickMap_();
-  json.signups = signups.map(function (s) {
-    return {
-      id: s['報名ID'],
-      date: s['日期'],
-      positionId: s['了愿項目ID'],
-      name: s['姓名'],
-      nick: nickOf_(nicks, s['姓名'], s['佛堂']), // 第一個別名（勾了「大家看到別名」的顯示這個，2026/11/30）
-      showNick: !!(nickHit_(nicks, s['姓名'], s['佛堂']) || {}).show, // 成員勾了「大家看到別名」：名單顯示別名（勤務勾了名單用真名除外）
-      temple: s['佛堂'] || '',
-      accompany: s['陪同'] === '是',
-      leader: s['組長'] === '是', // 職司表的組長 ★
-      note: s['註記'] || '',
-      tickets: Number(s['張數']) || 0, // 登記張數的勤務：這個人登記幾張
-      batch: signupBatch_(duty, s) // 分批的勤務：第幾批（0 起算；沒分批＝-1）
-    };
-  });
+  json.signups = signups.map(function (s) { return signupJson_(duty, s, nicks); });
 
   if (duty['負責組'] && duty['分組類型']) json.groupNotes = publicGroupNotes_(duty); // 組員備註（GroupNote.gs）
   if (duty['模式'] === '公告型' && duty['負責組']) {
     json.groupInfo = findGroup_(duty['分組類型'], duty['負責組']);
   }
   return json;
+}
+
+/** 名單上的一筆報名（勤務詳情、報名成功的回應共用，兩邊欄位一樣，剛報名的人才會馬上顯示別名，2026/12/17） */
+function signupJson_(duty, s, nicks) {
+  return {
+    id: s['報名ID'],
+    date: s['日期'],
+    positionId: s['了愿項目ID'],
+    name: s['姓名'],
+    nick: nickOf_(nicks, s['姓名'], s['佛堂']), // 第一個別名（勾了「大家看到別名」的顯示這個，2026/11/30）
+    showNick: !!(nickHit_(nicks, s['姓名'], s['佛堂']) || {}).show, // 成員勾了「大家看到別名」：名單顯示別名（勤務勾了名單用真名除外）
+    temple: s['佛堂'] || '',
+    accompany: s['陪同'] === '是',
+    leader: s['組長'] === '是', // 職司表的組長 ★
+    note: s['註記'] || '',
+    tickets: Number(s['張數']) || 0, // 登記張數的勤務：這個人登記幾張
+    batch: signupBatch_(duty, s) // 分批的勤務：第幾批（0 起算；沒分批＝-1）
+  };
 }
 
 /**

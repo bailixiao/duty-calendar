@@ -685,7 +685,7 @@
           for (const date of e.dates) {
             const s = added.find((x) => x.positionId === pid && x.date === date && x.name === e.name);
             if (!s) return found.length ? null : false;
-            found.push({ id: s.id, date, name: s.name, identity: e.identity, accompany: s.accompany, positionId: pid });
+            found.push(Object.assign({}, s, { identity: e.identity }));
           }
         }
       }

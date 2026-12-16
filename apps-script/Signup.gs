@@ -193,6 +193,12 @@ function signup_(body) {
     invalidateTable_(SHEETS.SIGNUPS);
 
     var all = signups.concat(signupRows);
+    // 和勤務詳情的名單同樣的欄位（別名、佛堂、註記⋯），畫面直接加進名單
+    var nicks = memberNickMap_();
+    created.forEach(function (c) {
+      var row = signupRows.filter(function (r) { return r['報名ID'] === c.id; })[0];
+      if (row) Object.assign(c, signupJson_(duty, row, nicks));
+    });
     return {
       created: created,
       added: added, // 登記張數：加到原本報名上的（{ id, date, name, added, tickets＝加完的總張數 }）

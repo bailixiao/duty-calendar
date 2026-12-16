@@ -26,6 +26,12 @@ test('別名：名單帶第一個別名、沒有別名就空白；沒勾的顯�
   assert.deepEqual(by, { 測試甲: '小甲', 測試乙: '', 測試丙: '丙丙' }, '打別名報名記真名，nick 是第一個別名');
   assert.equal(d.realName, false);
 
+  // 報名的回應和名單欄位一樣，畫面才能馬上顯示別名
+  r.data.created.forEach((c) => {
+    const { identity, ...rest } = c;
+    assert.deepEqual(rest, d.signups.find((s) => s.id === c.id));
+  });
+
   // 開網站一次拿的（getBundle）也有別名
   const b = env.get({ action: 'getBundle', from: '2026-12-01', to: '2026-12-31' }).data;
   assert.equal(b.details[id].signups.find((s) => s.name === '測試甲').nick, '小甲');

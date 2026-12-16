@@ -568,9 +568,12 @@
     try { if (result.entries[0]) localStorage.setItem(LAST_NAME_KEY, result.entries[0].name); } catch (e) { /* 無痕模式 */ }
     // 登記張數：已經登記過的人是加上去（寫加幾張、共幾張）
     const added = new Map(((res && res.added) || []).map((a) => [a.name, a]));
+    // 成員勾了「大家看到別名」的，成功訊息、慶祝畫面也顯示別名（和名單一樣）
+    const shown = new Map(((res && res.created) || []).map((c) => [c.name, Fmt.who(c, page.data)]));
+    const nameOf = (e) => shown.get(e.name) || e.name;
     const who = (e) => added.has(e.name)
-      ? `${e.name}（加 ${added.get(e.name).added} 張，共 ${added.get(e.name).tickets} 張）`
-      : `${e.name}（${e.identity}${e.accompany ? '・陪同' : ''}${e.tickets ? '・' + e.tickets + ' 張' : ''}）`;
+      ? `${nameOf(e)}（加 ${added.get(e.name).added} 張，共 ${added.get(e.name).tickets} 張）`
+      : `${nameOf(e)}（${e.identity}${e.accompany ? '・陪同' : ''}${e.tickets ? '・' + e.tickets + ' 張' : ''}）`;
     const dates = result.dates.map(Fmt.shortDate).join('、');
     // 大家報同樣的項目：一行名字＋項目；各報各的：逐人列出
     const body = result.sameDates === false
@@ -585,12 +588,11 @@
         ${calButtons(result)}
       </div>`;
     if (window.CalendarPage) CalendarPage.refresh();
-    if (window.Celebrate) Celebrate.show(result.entries.map((e) => e.name)); // 全螢幕「了愿快樂」
+    if (window.Celebrate) Celebrate.show(result.entries.map(nameOf)); // 全螢幕「了愿快樂」
     if (!page.data || page.data.id !== result.dutyId) return; // 報名期間已離開這頁（例如按了瀏覽器返回）
     if (!page.data.signups) { load(token, flash); return; } // 名單還沒載入：直接重新讀取
-    res.created.forEach((c) => page.data.signups.push({
-      id: c.id, date: c.date, positionId: c.positionId || result.positionId, name: c.name, accompany: c.accompany, leader: !!c.leader, temple: c.temple || '', tickets: c.tickets || 0
-    }));
+    // 伺服器回的就是名單的欄位（含別名 nick、showNick），直接加進去
+    res.created.forEach((c) => page.data.signups.push(Object.assign({}, c, { positionId: c.positionId || result.positionId, leader: !!c.leader, temple: c.temple || '', tickets: c.tickets || 0 })));
     (res.added || []).forEach((a) => { const s = page.data.signups.find((x) => x.id === a.id); if (s) s.tickets = a.tickets; }); // 登記張數：累計到原本的報名
     Object.assign(page.data.days, res.days);
     DutyCache.set(page.data.id, page.data);
