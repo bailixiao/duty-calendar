@@ -248,6 +248,8 @@ test('別名、合併成同一人：打別名報名記成真名；名字提示�
   assert.equal(call('adminSaveMember', { member: { name: '測試丙', aliases: '小甲' } }).error.code, 'VALIDATION', '別名不能重複');
   const sug = env.get({ action: 'searchMembers', q: '小甲' }).data.members;
   assert.deepEqual(sug.map((m) => [m.name, m.alias]), [['測試甲', '小甲']]);
+  call('adminSaveMember', { member: { name: '測試丁', identity: '道親', aliases: '春春姐、陳春春' } });
+  assert.deepEqual(env.get({ action: 'searchMembers', q: '春春' }).data.members.map((m) => [m.name, m.alias]), [['測試丁', '陳春春']], '好幾個別名符合時回只差姓的');
   const ev = env.get({ action: 'getEvents', from: '2026-10-13', to: '2026-10-13' }).data.duties.find((d) => d.name === '彌勒山志工輪值');
   const r = env.post({ action: 'signup', dutyId: ev.id, positionId: ev.positions[0].id, dates: ['2026-10-13'], entries: [{ name: '小甲', identity: '道親' }, { name: '測試乙乙', identity: '壇辦' }] });
   assert.equal(r.ok, true, JSON.stringify(r.error));

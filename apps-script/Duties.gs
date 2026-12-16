@@ -205,8 +205,10 @@ function searchMembers_(params) {
       };
     })
     .filter(function (m) {
-      if (m.name.indexOf(q) !== -1) return true;
-      var hit = m.aliases.filter(function (a) { return a.indexOf(q) !== -1; })[0];
+      // 好幾個別名都有這幾個字：完全一樣的 > 只差姓的 > 其他（前端靠 alias 判斷是不是這個人，2026/12/16）
+      var hits = m.aliases.filter(function (a) { return a.indexOf(q) !== -1; });
+      var hit = hits.filter(function (a) { return a === q; })[0] || hits.filter(function (a) { return isGivenName_(a, q); })[0] || hits[0];
+      if (m.name.indexOf(q) !== -1) { if (hit === q) m.alias = hit; return true; }
       if (hit) m.alias = hit; // 用別名找到的：前端顯示「主要名字（別名）」
       return !!hit;
     })
@@ -237,12 +239,17 @@ function templeMembers_(params) {
   return { temples: templeList_(), members: members };
 }
 
+/** q 是 full 去掉姓（例：full「曾榮欽」、q「榮欽」） */
+function isGivenName_(full, q) {
+  return q.length >= 2 && full.length > q.length && full.length <= q.length + 2 && full.slice(-q.length) === q;
+}
+
 /** 排序：負責組組員優先，其次名字開頭相符 */
 function memberRank_(m, q, params) {
   var inGroup = params.groupType && params.group && hasDutyGroup_(params.group, m.groups[params.groupType]);
   // 完全同名＞開頭相同或只差姓（打「榮欽」找「曾榮欽」）＞其他含這幾個字的
-  var givenName = q.length >= 2 && m.name.length > q.length && m.name.length <= q.length + 2 && m.name.slice(-q.length) === q;
-  return (inGroup ? 0 : 3) + (m.name === q ? 0 : m.name.indexOf(q) === 0 || givenName ? 1 : 2);
+  var givenName = isGivenName_(m.name, q) || isGivenName_(m.alias || '', q);
+  return (inGroup ? 0 : 3) + (m.name === q || m.alias === q ? 0 : m.name.indexOf(q) === 0 || givenName ? 1 : 2);
 }
 
 // ---- 以下為共用 ----

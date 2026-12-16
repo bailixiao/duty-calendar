@@ -4,7 +4,6 @@
   'use strict';
 
   const esc = Fmt.esc;
-  const SEARCH_LIMIT = 10; // 與後端 MEMBER_SEARCH_LIMIT 相同；結果少於此數代表已完整
   const IDENTITIES = ['道親', '壇辦', '未求道'];
   const KNOWN_IDENTITIES = IDENTITIES.concat(['點傳師']); // 成員名單上可能登記的（點傳師只由名單帶入）
 
@@ -27,6 +26,23 @@
       const bySpace = part.split(/[\s　]+/).map(cleanPart).filter(Boolean);
       return bySpace.length > 1 && bySpace.every((x) => /^[一-鿿]{2,}$/.test(x)) ? bySpace : [part];
     });
+  }
+
+  /**
+   * 打的名字是成員名單上的誰（2026/12/16）：完全同名 → 完全同別名 → 只打名字沒打姓（本名或別名去掉姓，例：別名「王小明」打「小明」）。
+   * members：searchMembers 的結果（alias）或後台成員名單（aliases）。回傳 { by: 'name'|'alias'|'given'|'', list: [成員] }
+   */
+  function matchTyped(typed, members) {
+    const n = normalize(typed);
+    const aliases = (m) => m.aliases || (m.alias ? [m.alias] : []);
+    const given = (x) => x.length > n.length && x.length <= n.length + 2 && x.slice(-n.length) === n;
+    const steps = [['name', (m) => m.name === n], ['alias', (m) => aliases(m).indexOf(n) !== -1]];
+    if (n.length >= 2) steps.push(['given', (m) => given(m.name) || aliases(m).some(given)]);
+    for (const [by, test] of steps) {
+      const list = n ? (members || []).filter(test) : [];
+      if (list.length) return { by, list };
+    }
+    return { by: '', list: [] };
   }
 
   function mount(el, duty, defaultDate, onSuccess) {
@@ -210,6 +226,7 @@
             <span class="name-text">${esc(e.name)}${e.temple ? `<small class="name-temple">${esc(e.temple)}</small>` : ''}${e.typed ? `<small class="name-typed">打「${esc(e.typed)}」，已對到成員名單</small>` : ''}</span>
             <button type="button" class="btn-remove" data-remove="${i}" aria-label="移除 ${esc(e.name)}">×</button>
           </div>
+          ${e.choices ? `<div class="name-choices"><span>名單上有 ${e.choices.length} 位「${esc(e.name)}」，請點是哪一位</span>${e.choices.map((c, j) => `<button type="button" class="suggestion" data-choose="${i}:${j}">${esc(c.name)}${c.alias ? `<small>${esc(c.alias)}</small>` : ''}${c.temple ? `<small>${esc(c.temple)}</small>` : ''}</button>`).join('')}${e.mustChoose ? '' : `<button type="button" class="link-btn" data-choose="${i}:-1">都不是</button>`}</div>` : ''}
           <div class="name-options">
             ${duty.tickets ? ticketRow(e, i) : ""}
             ${e.identity ? `<div class="option-row">
@@ -323,39 +340,39 @@
       }, 720);
     }
 
-    /** 手動輸入的名字：查成員名單，完全同名且有身分就帶入並固定 */
+    /** 名字卡換成成員名單上的這一位（打的字不一樣就記在 typed，卡片上說明）；這一位已經在名單裡就拿掉這張 */
+    function useMember(entry, m) {
+      const dup = state.entries.find((o) => o !== entry && o.name === m.name && (!o.temple || !m.temple || o.temple === m.temple));
+      if (dup && entry.name !== m.name) {
+        state.entries.splice(state.entries.indexOf(entry), 1);
+        showError(`「${esc(entry.name)}」就是「${esc(m.name)}」，已經在名單裡了`);
+        return;
+      }
+      if (entry.name !== m.name) { entry.typed = entry.name; entry.name = m.name; }
+      entry.temple = entry.temple || m.temple || '';
+      entry.choices = null;
+      if (KNOWN_IDENTITIES.indexOf(m.identity) === -1) return;
+      entry.identity = m.identity;
+      entry.locked = true;
+      if (entry.identity !== '壇辦') entry.accompany = false;
+    }
+
+    /** 手動輸入的名字：查成員名單（本名、別名、沒打姓都可以），對到一位就換成他、帶入身分 */
     async function lookupIdentity(entry) {
       try {
         const res = await Api.searchMembers(entry.name, duty.groupType, duty.group);
-        // 打的是別名：換成真名
-        const byAlias = res.members.filter((x) => x.alias === entry.name);
-        if (byAlias.length === 1 && !res.members.some((x) => x.name === entry.name)) {
-          entry.name = byAlias[0].name;
-          entry.temple = entry.temple || byAlias[0].temple || '';
+        if (state.entries.indexOf(entry) === -1) return; // 等的時候已經移除了
+        const found = matchTyped(entry.name, res.members);
+        // 已經選了佛堂：先看那個佛堂的
+        const near = entry.temple ? found.list.filter((x) => x.temple === entry.temple) : [];
+        const list = near.length ? near : found.list;
+        if (list.length > 1 && !(found.by === 'name' && entry.temple)) { // 好幾位：直接在名字卡上請他點是哪一位
+          entry.choices = list.slice(0, 8);
+          entry.mustChoose = found.by === 'name'; // 完全同名的，伺服器一定要知道是哪一位
+          renderNames();
+          return;
         }
-        // 只打名字、沒打姓（例：榮欽）：名單上只有一位「〇榮欽」就換成全名；好幾位就請他點選
-        if (entry.name.length >= 2 && !res.members.some((x) => x.name === entry.name) && !byAlias.length) {
-          const given = res.members.filter((x) => x.name.length > entry.name.length && x.name.length <= entry.name.length + 2 && x.name.slice(-entry.name.length) === entry.name);
-          if (given.length === 1) {
-            const full = given[0];
-            const dup = state.entries.find((o) => o !== entry && o.name === full.name && (o.temple || '') === (full.temple || ''));
-            if (dup) { state.entries.splice(state.entries.indexOf(entry), 1); renderNames(); showError(`「${entry.name}」就是「${full.name}」，已經在名單裡了`); return; }
-            entry.typed = entry.name;
-            entry.name = full.name;
-            entry.temple = entry.temple || full.temple || '';
-          } else if (given.length > 1) {
-            renderNames();
-            showError(`名單上有好幾位名字是「${entry.name}」：${given.map((x) => x.name + (x.temple ? '（' + x.temple + '）' : '')).join('、')}。請移除這張卡片，打字後從名字提示點選是哪一位`);
-            return;
-          }
-        }
-        const same = res.members.filter((x) => x.name === entry.name);
-        if (same.length > 1 && !entry.temple) { showError(`名單上有 ${same.length} 位「${entry.name}」（${same.map((x) => x.temple || '未填佛堂').join('、')}），請移除後從名字提示點選是哪一位`); return; }
-        const m = same[0];
-        if (!m || KNOWN_IDENTITIES.indexOf(m.identity) === -1 || state.entries.indexOf(entry) === -1) { renderNames(); return; }
-        entry.identity = m.identity;
-        entry.locked = true;
-        if (entry.identity !== '壇辦') entry.accompany = false;
+        if (list.length) useMember(entry, list[0]);
         renderNames();
       } catch (e) { /* 查不到就讓報名者自己選，伺服器存檔時仍會以成員名單為準 */ }
     }
@@ -445,13 +462,9 @@
       $('[data-suggestions]').innerHTML = '';
     }
 
-    /** 已查過的字若是這次查詢字的一部分、且結果完整，就直接在本機篩選，不用再等伺服器 */
+    /** 這個字查過就不用再等伺服器。只認一模一樣的字：查「小」的結果不會帶全部別名，拿來篩「小明」會漏掉用別名找的人（2026/12/16） */
     function fromCache(q) {
-      if (searchCache.has(q)) return searchCache.get(q);
-      for (const [p, list] of searchCache) {
-        if (list.length < SEARCH_LIMIT && q.indexOf(p) !== -1) return list.filter((m) => m.name.indexOf(q) !== -1);
-      }
-      return null;
+      return searchCache.get(q) || null;
     }
 
     /** pending：伺服器還沒回來，先顯示查過的結果，後面加「搜尋中」 */
@@ -497,7 +510,7 @@
     /** 查過的結果中，名字含有這次輸入的（可能不完整，只是先顯示） */
     function partialFromCache(q) {
       const seen = new Map();
-      for (const list of searchCache.values()) list.forEach((m) => { if (m.name.indexOf(q) !== -1) seen.set(m.name, m); });
+      for (const list of searchCache.values()) list.forEach((m) => { if (m.name.indexOf(q) !== -1 || (m.alias || '').indexOf(q) !== -1) seen.set(m.name + '|' + (m.temple || ''), m); });
       return [...seen.values()];
     }
 
@@ -543,6 +556,7 @@
       if (!state.dates.size && (!state.entries.length || state.entries.some((e) => !e.datesCustom))) problems.push('請選擇日期');
       if (state.entries.some((e) => e.datesCustom && !e.dates.size)) problems.push('「這個人日期不一樣」的人，請勾他的日期');
       if (!state.entries.length) problems.push('請填寫名字，並按「加入」');
+      state.entries.filter((e) => e.choices).forEach((e) => problems.push(`「${e.name}」有好幾位，請在名字下面點是哪一位`));
       if (problems.length) {
         showError(problems.map(esc).join('<br>'));
         return;
@@ -725,6 +739,20 @@
     });
 
     $('[data-names]').addEventListener('click', (ev) => {
+      // 好幾位同名：點是哪一位
+      const ch = ev.target.closest('[data-choose]');
+      if (ch) {
+        const [i, j] = ch.dataset.choose.split(':').map(Number);
+        const entry = state.entries[i];
+        hideError();
+        if (j >= 0) {
+          const m = entry.choices[j];
+          entry.temple = m.temple || entry.temple;
+          useMember(entry, m);
+        } else entry.choices = null;
+        renderNames();
+        return;
+      }
       // 登記張數：＋／－（1～99 張）
       const tk = ev.target.closest('[data-tk]');
       if (tk) {
@@ -912,5 +940,5 @@
     }
   }
 
-  window.SignupForm = { mount, splitInput };
+  window.SignupForm = { mount, splitInput, matchTyped };
 })();

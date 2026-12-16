@@ -1155,7 +1155,7 @@
     function fromMember(x) {
       // 只打名字、沒打姓（例：玉蘭）：名單上只有一位「〇玉蘭」就換成全名；好幾位就列出來請他點（同報名頁）
       if (!x.typed && x.name.length >= 2 && !sameOf(x.name).length) {
-        const given = members.filter((y) => y.name.length > x.name.length && y.name.length <= x.name.length + 2 && y.name.slice(-x.name.length) === x.name);
+        const given = SignupForm.matchTyped(x.name, members).list; // 別名沒打姓也算（2026/12/16）
         if (given.length === 1) { x.typed = x.name; x.name = given[0].name; x.temple = given[0].temple || ''; x.choices = null; }
         else if (given.length > 1) { x.choices = given.slice(0, 8).map((y) => ({ name: y.name, temple: y.temple || '' })); return; }
       }
