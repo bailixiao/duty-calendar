@@ -101,7 +101,7 @@
     });
     body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => edit(data.accounts[Number(b.dataset.edit)])));
 
-    /** 🏠 每個佛堂開一個唯讀帳號（2026/12/18）：帳號＝佛堂名稱，密碼自動產生；已經有同名帳號的不再開 */
+    /** 🏠 每個佛堂開一個唯讀帳號（2026/12/18）：帳號＝佛堂名稱，密碼自己訂一組共用、留空就自動產生；已經有同名帳號的不再開 */
     function templeAccounts() {
       const T = esc(window.SITE.temple);
       const has = new Set(data.accounts.map((a) => a.account));
@@ -109,7 +109,9 @@
       const m = Modal.open(`
         <h2 class="modal-title">🏠 每個${T}開一個帳號</h2>
         <form class="admin-form" novalidate>
-          <p class="hint">帳號就是${T}名稱，角色是「唯讀」，密碼自動產生，建立後一次列給你。</p>
+          <p class="hint">帳號就是${T}名稱，角色是「唯讀」。</p>
+          <label class="form-row"><span>密碼（每個${T}都用這一組）</span><input class="input" name="shared" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100"></label>
+          <p class="hint">至少 6 個字，好記、但外人猜不到的；111111、123456、${T}名稱不能用。<strong>留空</strong>就自動產生，每個${T}一組不同的密碼。</p>
           <p class="notice"><strong>先知道這三件事</strong><br>① 唯讀帳號看得到<strong>全區</strong>成員的資料（生日、備註、成全紀錄、照片），不是只有自己的${T}。<br>② 同一個帳號一次只能在一台手機或電腦登入，別人登入，前一位會被登出。<br>③ 登入畫面的帳號選單會列出這些帳號名稱。</p>
           <div class="admin-toolbar"><button type="button" class="btn btn-small" data-all>全選</button><button type="button" class="btn btn-small" data-none>全不選</button></div>
           <div class="temple-acc">${items.map((x, i) => `<label class="de-check"><input type="checkbox" value="${i}"${x.taken ? ' disabled' : ' checked'}> ${esc(x.temple)}${x.taken ? '<small class="muted">（已經有帳號）</small>' : ''}</label>`).join('')}</div>
@@ -118,7 +120,7 @@
         </form>`);
       const boxes = [...m.el.querySelectorAll('.temple-acc input')];
       const ok = m.el.querySelector('[data-ok]');
-      const count = () => { const n = boxes.filter((b) => b.checked).length; ok.textContent = n ? `建立 ${n} 個帳號` : '請勾${T}'; ok.disabled = !n; };
+      const count = () => { const n = boxes.filter((b) => b.checked).length; ok.textContent = n ? `建立 ${n} 個帳號` : '請勾' + window.SITE.temple; ok.disabled = !n; };
       const all = (on) => { boxes.forEach((b) => { if (!b.disabled) b.checked = on; }); count(); };
       m.el.querySelector('[data-all]').addEventListener('click', () => all(true));
       m.el.querySelector('[data-none]').addEventListener('click', () => all(false));
@@ -127,7 +129,8 @@
       count();
       m.el.querySelector('form').addEventListener('submit', async (ev) => {
         ev.preventDefault();
-        const made = boxes.filter((b) => b.checked).map((b) => ({ account: items[Number(b.value)].account, name: '', password: makePassword() }));
+        const shared = m.el.querySelector('[name=shared]').value.trim();
+        const made = boxes.filter((b) => b.checked).map((b) => ({ account: items[Number(b.value)].account, name: '', password: shared || makePassword() }));
         if (!made.length) return;
         const finish = (res) => {
           Busy.hide();
