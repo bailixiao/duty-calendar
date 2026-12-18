@@ -21,21 +21,6 @@ function weakPassword_(p) {
   return ['password', 'password1', 'qwerty123', 'qwertyui', 'iloveyou', 'admin123', 'aa123456', 'a1234567', '11223344', '88888888', '00000000'].indexOf(s) !== -1;
 }
 
-/**
- * 一次幫每個佛堂開帳號時擋掉太好猜的密碼（2026/12/18）：帳號名稱公開列在登入選單，這些帳號又看得到全區成員資料。
- * 回傳說明文字；可以用就回傳空字串。單獨新增、改密碼仍不擋（2026/11/16 總管理者決定）。
- */
-function batchPasswordProblem_(password, account) {
-  var p = String(password || '');
-  if (!p) return '沒有密碼';
-  if (p.length < 6) return '密碼至少要 6 個字';
-  if (p.length > 100) return '密碼太長了';
-  var kinds = {};
-  p.split('').forEach(function (c) { kinds[c] = true; });
-  if (p === account || Object.keys(kinds).length < 4 || weakPassword_(p)) return '密碼太好猜了（例如 111111、123456、佛堂名稱），請換一組';
-  return '';
-}
-
 /** 目前這次請求的登入者（{ account, role }）；操作紀錄記下是誰做的 */
 var ADMIN_SESSION_ = null;
 
@@ -307,7 +292,7 @@ function adminSaveAccount_(body) {
 
 /**
  * 一次幫好幾個佛堂各開一個唯讀帳號（2026/12/18）：body.accounts = [{ account, name, password }]。
- * 密碼由總管理者訂一組共用，或在畫面上自動產生（伺服器只存雜湊、不回傳）；太好猜的不收（batchPasswordProblem_）。有一個不對就全部不建，不會只建一半；角色固定唯讀，要改再到那個帳號改。
+ * 密碼由總管理者訂一組共用，或在畫面上自動產生（伺服器只存雜湊、不回傳）；長短、簡單與否都不限制（2026/12/18 總管理者決定）。有一個不對就全部不建，不會只建一半；角色固定唯讀，要改再到那個帳號改。
  */
 var ACCOUNTS_BATCH_MAX = 60;
 function adminSaveAccounts_(body) {
@@ -323,8 +308,7 @@ function adminSaveAccounts_(body) {
     list.forEach(function (a) {
       if (a.account === SUPER_ACCOUNT || !/^[^\s]{2,20}$/.test(a.account)) errors.push('「' + a.account + '」不能當帳號（要 2～20 個字，不能有空白）');
       else if (used[a.account]) errors.push('「' + a.account + '」這個帳號已經有了');
-      var problem = batchPasswordProblem_(a.password, a.account);
-      if (problem && errors.indexOf(problem) === -1) errors.push(problem); // 共用一組時每個佛堂都一樣，只說一次
+      if (!a.password) errors.push('「' + a.account + '」沒有密碼');
       used[a.account] = true;
     });
     if (errors.length) throw new ApiError_('VALIDATION', errors.join('；'));

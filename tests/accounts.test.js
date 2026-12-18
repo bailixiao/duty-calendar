@@ -167,11 +167,6 @@ test('一次幫每個佛堂開唯讀帳號：全部唯讀、密碼只存雜湊�
   bad([{ account: '測試佛堂C', password: 'lotus7' }, { account: '測試佛堂C', password: 'lotus7' }]); // 同一批重複
   bad([{ account: '測試佛堂C' }]);
   bad([{ account: '測試 佛堂', password: 'lotus7' }]);
-  for (const p of ['111111', '123456', 'abcdef', '112112', 'ab12', '測試佛堂名稱']) {
-    const x = many([{ account: '測試佛堂名稱', password: p }, { account: '測試佛堂E', password: p }]);
-    assert.equal(x.error && x.error.code, 'VALIDATION', p);
-    assert.equal(x.error.message.split('密碼').length, 2, '同樣的問題只說一次');
-  }
   bad([]);
   assert.equal(env.post({ action: 'adminAccounts', token: superTok }).data.accounts.length, 2, '失敗的都沒有建');
   save({ account: '道務組', role: '道務', password: 'abc12345' });
@@ -179,10 +174,10 @@ test('一次幫每個佛堂開唯讀帳號：全部唯讀、密碼只存雜湊�
   assert.equal(t1.role, '唯讀');
   assert.equal(many([{ account: '測試佛堂D', password: 'lotus7' }], t1.token).error.code, 'FORBIDDEN');
   assert.equal(many([{ account: '測試佛堂D', password: 'lotus7' }], login('道務組', 'abc12345').data.token).error.code, 'FORBIDDEN');
-  // 每個佛堂共用同一組
-  assert.equal(many([{ account: '測試佛堂F', password: 'lotus7' }, { account: '測試佛堂G', password: 'lotus7' }], login('總管理者', 'test-pass').data.token).ok, true);
-  assert.equal(login('測試佛堂F', 'lotus7').data.role, '唯讀');
-  assert.equal(login('測試佛堂G', 'lotus7').data.role, '唯讀');
+  // 每個佛堂共用同一組；簡單的也可以
+  assert.equal(many([{ account: '測試佛堂F', password: '111111' }, { account: '測試佛堂G', password: '111111' }], login('總管理者', 'test-pass').data.token).ok, true);
+  assert.equal(login('測試佛堂F', '111111').data.role, '唯讀');
+  assert.equal(login('測試佛堂G', '111111').data.role, '唯讀');
 });
 
 test('一次刪除唯讀帳號：只能刪唯讀的、登入立即失效、同名可以重建；只有總管理者能用', () => {

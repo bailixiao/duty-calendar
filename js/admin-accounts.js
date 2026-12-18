@@ -112,7 +112,7 @@
         <form class="admin-form" novalidate>
           <p class="hint">帳號就是${T}名稱，角色是「唯讀」。</p>
           <label class="form-row"><span>密碼（每個${T}都用這一組）</span><input class="input" name="shared" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100"></label>
-          <p class="hint">至少 6 個字，好記、但外人猜不到的；111111、123456、${T}名稱不能用。<strong>留空</strong>就自動產生，每個${T}一組不同的密碼。</p>
+          <p class="hint">長短不限，簡單的也可以；但太好猜的，外人也進得來。<strong>留空</strong>就自動產生，每個${T}一組不同的密碼。</p>
           <p class="notice"><strong>先知道這三件事</strong><br>① 唯讀帳號看得到<strong>全區</strong>成員的資料（生日、備註、成全紀錄、照片），不是只有自己的${T}。<br>② 同一個帳號一次只能在一台手機或電腦登入，別人登入，前一位會被登出。<br>③ 登入畫面的帳號選單會列出這些帳號名稱。</p>
           <div class="admin-toolbar"><button type="button" class="btn btn-small" data-all>全選</button><button type="button" class="btn btn-small" data-none>全不選</button></div>
           <div class="temple-acc">${items.map((x, i) => `<label class="de-check"><input type="checkbox" value="${i}"${x.taken ? ' disabled' : ' checked'}> ${esc(x.temple)}${x.taken ? '<small class="muted">（已經有帳號）</small>' : ''}</label>`).join('')}</div>
