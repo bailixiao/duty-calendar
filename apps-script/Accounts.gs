@@ -250,7 +250,7 @@ function accountToJson_(r) {
 }
 
 function adminAccounts_() {
-  return { accounts: sortedAccountRows_().map(accountToJson_), roles: ROLES.slice(1) };
+  return { accounts: sortedAccountRows_().map(accountToJson_), roles: ROLES.slice(1), temples: templeList_() }; // temples：一次幫每個佛堂開帳號用
 }
 
 /** body.account = { account, name, role, active, password（新帳號必填；舊帳號留空表示不改）, original（修改時原本的帳號） } */
@@ -284,6 +284,39 @@ function adminSaveAccount_(body) {
     if (row && (password || changes['啟用'] === '否' || original !== account || row['角色'] !== a.role)) {
       PropertiesService.getScriptProperties().setProperty(currentTokenKey_(original), 'revoked-' + Utilities.getUuid());
     }
+    SpreadsheetApp.flush();
+    invalidateTable_(SHEETS.ACCOUNTS);
+    return adminAccounts_();
+  });
+}
+
+/**
+ * 一次幫好幾個佛堂各開一個唯讀帳號（2026/12/18）：body.accounts = [{ account, name, password }]。
+ * 密碼在畫面上產生（伺服器只存雜湊、不回傳）。有一個不對就全部不建，不會只建一半；角色固定唯讀，要改再到那個帳號改。
+ */
+var ACCOUNTS_BATCH_MAX = 60;
+function adminSaveAccounts_(body) {
+  var list = (Array.isArray(body.accounts) ? body.accounts : []).map(function (a) {
+    return { account: String((a && a.account) || '').trim(), name: String((a && a.name) || '').trim(), password: String((a && a.password) || '') };
+  });
+  if (!list.length) throw new ApiError_('VALIDATION', '請至少勾一個佛堂');
+  if (list.length > ACCOUNTS_BATCH_MAX) throw new ApiError_('VALIDATION', '一次最多 ' + ACCOUNTS_BATCH_MAX + ' 個');
+  return withSignupLock_(function () {
+    var used = {};
+    accountRows_().forEach(function (r) { used[r['帳號']] = true; });
+    var errors = [];
+    list.forEach(function (a) {
+      if (a.account === SUPER_ACCOUNT || !/^[^\s]{2,20}$/.test(a.account)) errors.push('「' + a.account + '」不能當帳號（要 2～20 個字，不能有空白）');
+      else if (used[a.account]) errors.push('「' + a.account + '」這個帳號已經有了');
+      if (!a.password) errors.push('「' + a.account + '」沒有密碼');
+      used[a.account] = true;
+    });
+    if (errors.length) throw new ApiError_('VALIDATION', errors.join('；'));
+    var now = nowString_();
+    appendRows_(SHEETS.ACCOUNTS, list.map(function (a) {
+      var salt = Utilities.getUuid().replace(/-/g, '');
+      return { '帳號': a.account, '名稱': a.name, '角色': '唯讀', '啟用': '是', '鹽': salt, '密碼雜湊': hashPassword_(a.password, salt), '建立時間': now, '最後登入': '' };
+    }));
     SpreadsheetApp.flush();
     invalidateTable_(SHEETS.ACCOUNTS);
     return adminAccounts_();

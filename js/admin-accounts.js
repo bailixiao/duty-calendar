@@ -15,6 +15,45 @@
   const isHq = !!(window.Region && Region.code === 'hq');
   if (isHq) { ROLE_NOTE.勤務 = '總務・勤務的分派：開、改、送出、看總表和統計'; ROLE_NOTE.道務 = '道務的分派：開、改、送出、看總表和統計'; ROLE_NOTE.教育 = '教育的分派：開、改、送出、看總表和統計'; ROLE_NOTE.唯讀 = '全部分派的總表、整組總覽、統計都看得到，什麼都不能改'; }
 
+  /** 好唸好打的密碼：去掉容易看錯的字（0 O 1 l I） */
+  function makePassword() {
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    return [...crypto.getRandomValues(new Uint32Array(8))].map((n) => chars[n % chars.length]).join('');
+  }
+
+  // 剛剛一次建立的帳號和密碼（2026/12/18）：只放在這個畫面的記憶體，重新整理就沒了；伺服器只有雜湊
+  let fresh = [];
+  const loginUrl = () => location.href.split('#')[0].split('?')[0] + '#/admin';
+  const freshText = (x) => `【${window.SITE.name}後台（只能看）】\n帳號：${x.account}\n密碼：${x.password}\n登入：${loginUrl()}\n請不要傳給別人 🙏`;
+
+  function freshHtml() {
+    return !fresh.length ? '' : `
+      <section class="form-block" data-fresh>
+        <h3 class="admin-sub">🔑 剛建立的 ${fresh.length} 組帳號密碼</h3>
+        <p class="notice notice-error"><strong>密碼只有現在看得到</strong>，離開或重新整理就沒了。請先按「下載 Excel」存起來，再一組一組傳給各${esc(window.SITE.temple)}。</p>
+        <div class="admin-toolbar"><button type="button" class="btn btn-primary" data-fresh-xlsx>⬇ 下載 Excel</button><button type="button" class="btn" data-fresh-all>📋 複製全部</button></div>
+        <ul class="fresh-list">${fresh.map((x, i) => `<li><span><strong>${esc(x.account)}</strong><code>${esc(x.password)}</code></span><button type="button" class="btn btn-small" data-fresh-one="${i}">複製這組</button></li>`).join('')}</ul>
+        <button type="button" class="btn btn-block" data-fresh-done>我存好了，不用再顯示</button>
+      </section>`;
+  }
+
+  function bindFresh(body) {
+    const box = body.querySelector('[data-fresh]');
+    if (!box) return;
+    const copy = async (btn, text) => {
+      const ok = await Share.copyText(text);
+      const old = btn.textContent;
+      btn.textContent = ok ? '已複製 ✓' : '複製失敗';
+      setTimeout(() => { btn.textContent = old; }, 2000);
+    };
+    box.querySelector('[data-fresh-all]').addEventListener('click', (ev) => copy(ev.target, fresh.map((x) => x.account + '　' + x.password).join('\n')));
+    box.querySelectorAll('[data-fresh-one]').forEach((b) => b.addEventListener('click', () => copy(b, freshText(fresh[Number(b.dataset.freshOne)]))));
+    box.querySelector('[data-fresh-xlsx]').addEventListener('click', async (ev) => {
+      try { await StatsExport.accounts(fresh, loginUrl()); ev.target.textContent = '已下載 ✓'; } catch (e) { alert(e.message || '下載失敗，請改按「複製全部」'); }
+    });
+    box.querySelector('[data-fresh-done]').addEventListener('click', () => { fresh = []; box.remove(); });
+  }
+
   function show(body, guard) {
     body.innerHTML = '<p class="panel-empty">載入中⋯</p>';
     Api.admin('adminAccounts', {}, true).then((data) => render(body, guard, data), (err) => guard(err, body));
@@ -30,7 +69,8 @@
   function render(body, guard, data, flash) {
     body.innerHTML = `
       ${flash || ''}
-      <div class="admin-toolbar"><button type="button" class="btn btn-primary" data-new>＋ 新增帳號</button>${isHq ? '' : '<button type="button" class="btn" data-backup>💾 下載完整備份</button>'}</div>
+      ${freshHtml()}
+      <div class="admin-toolbar"><button type="button" class="btn btn-primary" data-new>＋ 新增帳號</button>${isHq || !(data.temples || []).length ? '' : `<button type="button" class="btn" data-temples>🏠 每個${esc(window.SITE.temple)}開一個帳號</button>`}${isHq ? '' : '<button type="button" class="btn" data-backup>💾 下載完整備份</button>'}</div>
       ${isHq ? '<p class="notice">分壇的總務・勤務、道務、教育負責人各開一個帳號：登入後只看得到、改得了自己那一類的分派（也看得到那一類的統計）。總管理者看得到全部。</p>' : '<p class="hint">完整備份：所有資料存成一個 Excel 檔（不含帳號密碼、手機推播網址），建議每個月下載一次留在電腦裡。</p>'}
       <p class="hint">總管理者就是你現在用的帳號（帳號欄留空或填「總管理者」＋原本的管理密碼），不會列在下面。</p>
       ${data.accounts.length ? `<ul class="account-list">${data.accounts.map((a, i) => `
@@ -41,6 +81,8 @@
             <span class="account-meta">${a.active ? '' : '已停用・'}${a.lastLogin ? '最後登入 ' + esc(a.lastLogin) : '還沒登入過'}${a.active && staleLogin(a) ? '<strong class="account-stale">⚠️ 很久沒登入，可以考慮停用</strong>' : ''}</span>
           </button>
         </li>`).join('')}</ul>` : '<p class="panel-empty">還沒有其他帳號，按上面的「＋ 新增帳號」建立。</p>'}`;
+    bindFresh(body);
+    if (body.querySelector('[data-temples]')) body.querySelector('[data-temples]').addEventListener('click', templeAccounts);
     body.querySelector('[data-new]').addEventListener('click', () => edit(null));
     if (body.querySelector('[data-backup]')) body.querySelector('[data-backup]').addEventListener('click', async (ev) => {
       const btn = ev.target;
@@ -58,6 +100,61 @@
       setTimeout(() => { btn.textContent = '💾 下載完整備份'; }, 3000);
     });
     body.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => edit(data.accounts[Number(b.dataset.edit)])));
+
+    /** 🏠 每個佛堂開一個唯讀帳號（2026/12/18）：帳號＝佛堂名稱，密碼自動產生；已經有同名帳號的不再開 */
+    function templeAccounts() {
+      const T = esc(window.SITE.temple);
+      const has = new Set(data.accounts.map((a) => a.account));
+      const items = data.temples.map((t) => ({ temple: t, account: t.replace(/[\s　]+/g, '').slice(0, 20) })).map((x) => Object.assign(x, { taken: has.has(x.account) }));
+      const m = Modal.open(`
+        <h2 class="modal-title">🏠 每個${T}開一個帳號</h2>
+        <form class="admin-form" novalidate>
+          <p class="hint">帳號就是${T}名稱，角色是「唯讀」，密碼自動產生，建立後一次列給你。</p>
+          <p class="notice"><strong>先知道這三件事</strong><br>① 唯讀帳號看得到<strong>全區</strong>成員的資料（生日、備註、成全紀錄、照片），不是只有自己的${T}。<br>② 同一個帳號一次只能在一台手機或電腦登入，別人登入，前一位會被登出。<br>③ 登入畫面的帳號選單會列出這些帳號名稱。</p>
+          <div class="admin-toolbar"><button type="button" class="btn btn-small" data-all>全選</button><button type="button" class="btn btn-small" data-none>全不選</button></div>
+          <div class="temple-acc">${items.map((x, i) => `<label class="de-check"><input type="checkbox" value="${i}"${x.taken ? ' disabled' : ' checked'}> ${esc(x.temple)}${x.taken ? '<small class="muted">（已經有帳號）</small>' : ''}</label>`).join('')}</div>
+          <div class="form-error" data-error hidden></div>
+          <div class="modal-actions"><button type="submit" class="btn btn-block btn-primary" data-ok></button><button type="button" class="btn btn-block" data-close>返回</button></div>
+        </form>`);
+      const boxes = [...m.el.querySelectorAll('.temple-acc input')];
+      const ok = m.el.querySelector('[data-ok]');
+      const count = () => { const n = boxes.filter((b) => b.checked).length; ok.textContent = n ? `建立 ${n} 個帳號` : '請勾${T}'; ok.disabled = !n; };
+      const all = (on) => { boxes.forEach((b) => { if (!b.disabled) b.checked = on; }); count(); };
+      m.el.querySelector('[data-all]').addEventListener('click', () => all(true));
+      m.el.querySelector('[data-none]').addEventListener('click', () => all(false));
+      m.el.querySelector('.temple-acc').addEventListener('change', count);
+      m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
+      count();
+      m.el.querySelector('form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const made = boxes.filter((b) => b.checked).map((b) => ({ account: items[Number(b.value)].account, name: '', password: makePassword() }));
+        if (!made.length) return;
+        const finish = (res) => {
+          Busy.hide();
+          m.close();
+          fresh = fresh.concat(made);
+          render(body, guard, res, AdminPage.notice('success', `已建立 ${made.length} 個唯讀帳號`, '帳號密碼列在下面，請先存起來。'));
+          window.scrollTo(0, 0);
+        };
+        Busy.show(`建立 ${made.length} 個帳號中⋯`, '請不要關閉畫面');
+        try {
+          finish(await Api.admin('adminSaveAccounts', { accounts: made }));
+        } catch (e) {
+          // 沒收到回應不代表沒建好：重新讀清單，已經建好就照樣把密碼列出來（不然密碼就沒人知道了）
+          if (e.code === 'NETWORK') {
+            try {
+              const res = await Api.admin('adminAccounts', {}, true);
+              if (made.every((x) => res.accounts.some((a) => a.account === x.account))) { finish(res); return; }
+            } catch (e2) { /* 下面照原本的錯誤說明 */ }
+          }
+          Busy.hide();
+          if (e.code === 'UNAUTHORIZED') { m.close(); guard(e); return; }
+          const err = m.el.querySelector('[data-error]');
+          err.textContent = e.message || '建立失敗，請再試一次';
+          err.hidden = false;
+        }
+      });
+    }
 
     function edit(a) {
       const isNew = !a;
@@ -81,10 +178,7 @@
       const f = m.el.querySelector('form');
       m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
       m.el.querySelector('[data-gen]').addEventListener('click', () => {
-        // 好唸好打的密碼：去掉容易看錯的字（0 O 1 l I）
-        const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
-        const rnd = crypto.getRandomValues(new Uint32Array(8));
-        f.elements.password.value = [...rnd].map((n) => chars[n % chars.length]).join('');
+        f.elements.password.value = makePassword();
       });
       f.addEventListener('submit', async (ev) => {
         ev.preventDefault();

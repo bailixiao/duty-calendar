@@ -143,7 +143,15 @@
     X.writeFile(wb, safeFile(`報名名單_${d.name}_${d.start}`) + '.xlsx');
   }
 
-  window.StatsExport = { general, edu, yearReport, backup, roster };
+  /** 剛建立的帳號密碼（後台「🏠 每個佛堂開一個帳號」，2026/12/18）：list = [{ account, password }] */
+  async function accounts(list, url) {
+    const X = await lib();
+    const wb = X.utils.book_new();
+    addSheet(X, wb, '帳號密碼', [['帳號', '密碼', '登入網址']].concat(list.map((x) => [x.account, x.password, url])), [22, 14, 44]);
+    X.writeFile(wb, safeFile(`${window.SITE.name}_帳號密碼`) + '.xlsx');
+  }
+
+  window.StatsExport = { general, edu, yearReport, backup, roster, accounts };
   // 報名頁（家人們的頁面）先 App.loadAdmin() 再呼叫這個（報名頁不直接用後台的 StatsExport）
   if (window.App) window.App.exportRoster = roster; // App 在 app.js（一打開就載入）
 })();

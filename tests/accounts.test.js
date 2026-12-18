@@ -151,3 +151,27 @@ test('各佛堂道務目標：道務能看能改、唯讀只能看、勤務教�
   assert.equal(env.post({ action: 'adminGoals', token: superTok, year: 2026 }).data.rows.length, 1);
   assert.deepEqual(env.post({ action: 'adminGoals', token: superTok, year: 2027 }).data.rows, []);
 });
+
+test('一次幫每個佛堂開唯讀帳號：全部唯讀、密碼只存雜湊、登得進去；有一個不對就全部不建；只有總管理者能用', () => {
+  const { env, login, superTok, save } = setup();
+  const many = (accounts, token) => env.post({ action: 'adminSaveAccounts', token: token || superTok, accounts });
+  env.post({ action: 'adminSaveMember', token: superTok, member: { name: '測試甲', temple: '測試佛堂A' } });
+  assert.ok(env.post({ action: 'adminAccounts', token: superTok }).data.temples.includes('測試佛堂A'));
+  const r = many([{ account: '測試佛堂A', password: 'pw-aaaa' }, { account: '測試佛堂B', password: 'pw-bbbb', role: '道務' }]);
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.deepEqual(r.data.accounts.map((a) => [a.account, a.role, a.active]), [['測試佛堂A', '唯讀', true], ['測試佛堂B', '唯讀', true]]);
+  assert.ok(!JSON.stringify(env.sheets['帳號'].data).includes('pw-aaaa'));
+  assert.ok(!JSON.stringify(r.data).includes('pw-aaaa'));
+  const bad = (list) => { const x = many(list); assert.equal(x.error.code, 'VALIDATION'); };
+  bad([{ account: '測試佛堂C', password: 'pw' }, { account: '測試佛堂A', password: 'pw' }]); // 已經有
+  bad([{ account: '測試佛堂C', password: 'pw' }, { account: '測試佛堂C', password: 'pw' }]); // 同一批重複
+  bad([{ account: '測試佛堂C' }]);
+  bad([{ account: '測試 佛堂', password: 'pw' }]);
+  bad([]);
+  assert.equal(env.post({ action: 'adminAccounts', token: superTok }).data.accounts.length, 2, '失敗的都沒有建');
+  save({ account: '道務組', role: '道務', password: 'abc12345' });
+  const t1 = login('測試佛堂B', 'pw-bbbb').data;
+  assert.equal(t1.role, '唯讀');
+  assert.equal(many([{ account: '測試佛堂D', password: 'pw' }], t1.token).error.code, 'FORBIDDEN');
+  assert.equal(many([{ account: '測試佛堂D', password: 'pw' }], login('道務組', 'abc12345').data.token).error.code, 'FORBIDDEN');
+});
