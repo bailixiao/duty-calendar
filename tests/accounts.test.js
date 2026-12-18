@@ -184,3 +184,25 @@ test('一次幫每個佛堂開唯讀帳號：全部唯讀、密碼只存雜湊�
   assert.equal(login('測試佛堂F', 'lotus7').data.role, '唯讀');
   assert.equal(login('測試佛堂G', 'lotus7').data.role, '唯讀');
 });
+
+test('一次刪除唯讀帳號：只能刪唯讀的、登入立即失效、同名可以重建；只有總管理者能用', () => {
+  const { env, login, superTok, save } = setup();
+  const del = (accounts, token) => env.post({ action: 'adminDeleteAccounts', token: token || superTok, accounts });
+  const make = (names, password) => env.post({ action: 'adminSaveAccounts', token: superTok, accounts: names.map((account) => ({ account, password })) });
+  make(['測試佛堂A', '測試佛堂B', '測試佛堂C'], 'lotus7');
+  save({ account: '道務組', role: '道務', password: 'abc12345' });
+  const ro = login('測試佛堂A', 'lotus7').data.token;
+  assert.equal(del(['測試佛堂B'], ro).error.code, 'FORBIDDEN');
+  assert.equal(del(['測試佛堂B'], login('道務組', 'abc12345').data.token).error.code, 'FORBIDDEN');
+  assert.equal(del([]).error.code, 'VALIDATION');
+  assert.equal(del(['測試佛堂A', '道務組']).error.code, 'VALIDATION');
+  assert.equal(env.post({ action: 'adminAccounts', token: superTok }).data.accounts.length, 4, '失敗的都沒有刪');
+  const r = del(['測試佛堂A', '測試佛堂C', '已經不在的']);
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.deepEqual(r.data.accounts.map((a) => a.account).sort(), ['測試佛堂B', '道務組'].sort());
+  assert.equal(env.post({ action: 'adminMembers', token: ro }).error.code, 'UNAUTHORIZED');
+  assert.equal(login('測試佛堂A', 'lotus7').error.code, 'UNAUTHORIZED');
+  assert.equal(make(['測試佛堂A'], 'lotus8').ok, true);
+  assert.equal(login('測試佛堂A', 'lotus7').error.code, 'UNAUTHORIZED');
+  assert.equal(login('測試佛堂A', 'lotus8').data.role, '唯讀');
+});

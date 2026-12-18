@@ -338,3 +338,23 @@ function adminSaveAccounts_(body) {
     return adminAccounts_();
   });
 }
+
+/**
+ * 一次刪掉好幾個唯讀帳號（2026/12/18）：body.accounts = [帳號名稱]。只能刪唯讀的（其他角色請用停用），有一個不是唯讀就全部不刪。
+ * 已經不在的略過（網路不穩重按一次也沒關係）。刪掉的帳號現有的登入立即失效，同名的可以馬上再建。
+ */
+function adminDeleteAccounts_(body) {
+  var names = (Array.isArray(body.accounts) ? body.accounts : []).map(String);
+  if (!names.length) throw new ApiError_('VALIDATION', '請至少勾一個帳號');
+  return withSignupLock_(function () {
+    var rows = accountRows_().filter(function (r) { return names.indexOf(r['帳號']) !== -1; });
+    var other = rows.filter(function (r) { return r['角色'] !== '唯讀'; });
+    if (other.length) throw new ApiError_('VALIDATION', '「' + other[0]['帳號'] + '」不是唯讀帳號，不能一次刪除，請改用停用');
+    var props = PropertiesService.getScriptProperties();
+    rows.forEach(function (r) { props.setProperty(currentTokenKey_(r['帳號']), 'revoked-' + Utilities.getUuid()); });
+    if (rows.length) deleteRows_(SHEETS.ACCOUNTS, rows.map(function (r) { return r._row; }));
+    SpreadsheetApp.flush();
+    invalidateTable_(SHEETS.ACCOUNTS);
+    return adminAccounts_();
+  });
+}

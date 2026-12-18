@@ -70,7 +70,7 @@
     body.innerHTML = `
       ${flash || ''}
       ${freshHtml()}
-      <div class="admin-toolbar"><button type="button" class="btn btn-primary" data-new>＋ 新增帳號</button>${isHq || !(data.temples || []).length ? '' : `<button type="button" class="btn" data-temples>🏠 每個${esc(window.SITE.temple)}開一個帳號</button>`}${isHq ? '' : '<button type="button" class="btn" data-backup>💾 下載完整備份</button>'}</div>
+      <div class="admin-toolbar"><button type="button" class="btn btn-primary" data-new>＋ 新增帳號</button>${isHq || !(data.temples || []).length ? '' : `<button type="button" class="btn" data-temples>🏠 每個${esc(window.SITE.temple)}開一個帳號</button>`}${isHq || !data.accounts.some((a) => a.role === '唯讀') ? '' : '<button type="button" class="btn" data-del-many>🗑 一次刪除唯讀帳號</button>'}${isHq ? '' : '<button type="button" class="btn" data-backup>💾 下載完整備份</button>'}</div>
       ${isHq ? '<p class="notice">分壇的總務・勤務、道務、教育負責人各開一個帳號：登入後只看得到、改得了自己那一類的分派（也看得到那一類的統計）。總管理者看得到全部。</p>' : '<p class="hint">完整備份：所有資料存成一個 Excel 檔（不含帳號密碼、手機推播網址），建議每個月下載一次留在電腦裡。</p>'}
       <p class="hint">總管理者就是你現在用的帳號（帳號欄留空或填「總管理者」＋原本的管理密碼），不會列在下面。</p>
       ${data.accounts.length ? `<ul class="account-list">${data.accounts.map((a, i) => `
@@ -83,6 +83,7 @@
         </li>`).join('')}</ul>` : '<p class="panel-empty">還沒有其他帳號，按上面的「＋ 新增帳號」建立。</p>'}`;
     bindFresh(body);
     if (body.querySelector('[data-temples]')) body.querySelector('[data-temples]').addEventListener('click', templeAccounts);
+    if (body.querySelector('[data-del-many]')) body.querySelector('[data-del-many]').addEventListener('click', deleteMany);
     body.querySelector('[data-new]').addEventListener('click', () => edit(null));
     if (body.querySelector('[data-backup]')) body.querySelector('[data-backup]').addEventListener('click', async (ev) => {
       const btn = ev.target;
@@ -155,6 +156,55 @@
           const err = m.el.querySelector('[data-error]');
           err.textContent = e.message || '建立失敗，請再試一次';
           err.hidden = false;
+        }
+      });
+    }
+
+    /** 🗑 一次刪除唯讀帳號（2026/12/18）：先勾好和佛堂同名的；按兩次才刪 */
+    function deleteMany() {
+      const T = esc(window.SITE.temple);
+      const temples = new Set((data.temples || []).map((t) => t.replace(/[\s　]+/g, '').slice(0, 20)));
+      const items = data.accounts.filter((a) => a.role === '唯讀');
+      const m = Modal.open(`
+        <h2 class="modal-title">🗑 一次刪除唯讀帳號</h2>
+        <form class="admin-form" novalidate>
+          <p class="hint">已先勾好和${T}同名的帳號，要留的請取消勾選。只刪帳號，成員、勤務、報名都不會動。</p>
+          <p class="notice notice-error"><strong>刪掉不能復原</strong>，正在用這些帳號的人會立刻被登出。刪完可以馬上用同樣的名稱重新建立。</p>
+          <div class="admin-toolbar"><button type="button" class="btn btn-small" data-all>全選</button><button type="button" class="btn btn-small" data-none>全不選</button></div>
+          <div class="temple-acc">${items.map((a, i) => `<label class="de-check"><input type="checkbox" value="${i}"${temples.has(a.account) ? ' checked' : ''}> ${esc(a.account)}<small class="muted">（${a.lastLogin ? '最後登入 ' + esc(a.lastLogin) : '還沒登入過'}）</small></label>`).join('')}</div>
+          <div class="form-error" data-error hidden></div>
+          <div class="modal-actions"><button type="submit" class="btn btn-block btn-danger" data-ok></button><button type="button" class="btn btn-block" data-close>返回</button></div>
+        </form>`);
+      const boxes = [...m.el.querySelectorAll('.temple-acc input')];
+      const ok = m.el.querySelector('[data-ok]');
+      let sure = false;
+      const count = () => { const n = boxes.filter((b) => b.checked).length; sure = false; ok.textContent = n ? `刪除 ${n} 個帳號` : '請勾要刪的帳號'; ok.disabled = !n; };
+      const all = (on) => { boxes.forEach((b) => { b.checked = on; }); count(); };
+      m.el.querySelector('[data-all]').addEventListener('click', () => all(true));
+      m.el.querySelector('[data-none]').addEventListener('click', () => all(false));
+      m.el.querySelector('.temple-acc').addEventListener('change', count);
+      m.el.querySelector('[data-close]').addEventListener('click', () => m.close());
+      count();
+      m.el.querySelector('form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const names = boxes.filter((b) => b.checked).map((b) => items[Number(b.value)].account);
+        if (!names.length) return;
+        if (!sure) { sure = true; ok.textContent = `確定刪除這 ${names.length} 個？再按一次`; return; }
+        Busy.show(`刪除 ${names.length} 個帳號中⋯`, '請不要關閉畫面');
+        try {
+          const res = await Api.admin('adminDeleteAccounts', { accounts: names });
+          Busy.hide();
+          m.close();
+          fresh = fresh.filter((x) => names.indexOf(x.account) === -1);
+          render(body, guard, res, AdminPage.notice('success', `已刪除 ${names.length} 個帳號`, `要重新建立，按下面的「🏠 每個${window.SITE.temple}開一個帳號」。`));
+          window.scrollTo(0, 0);
+        } catch (e) {
+          Busy.hide();
+          if (e.code === 'UNAUTHORIZED') { m.close(); guard(e); return; }
+          const err = m.el.querySelector('[data-error]');
+          err.textContent = e.message || '刪除失敗，請再試一次';
+          err.hidden = false;
+          count();
         }
       });
     }

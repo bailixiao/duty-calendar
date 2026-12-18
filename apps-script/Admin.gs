@@ -335,6 +335,7 @@ function adminRun_(body) {
     case 'adminAccounts': return adminAccounts_(body);
     case 'adminSaveAccount': return adminSaveAccount_(body);
     case 'adminSaveAccounts': return adminSaveAccounts_(body);
+    case 'adminDeleteAccounts': return adminDeleteAccounts_(body);
     case 'adminChangeMyPassword': return adminChangeMyPassword_(body);
     case 'adminLogout': return adminLogout_(body);
     case 'adminPing': return {};
